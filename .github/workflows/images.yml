@@ -1,0 +1,51 @@
+# Bouwt de vier images voor amd64 en arm64 en zet ze op ghcr.io. Start met de hand of met een tag v*.
+name: images
+on:
+  workflow_dispatch:
+    inputs:
+      versie: {description: "Versie van de images", required: true, default: "0.1.0"}
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+  packages: write
+env:
+  REGISTRY: ghcr.io/indentiaplatform
+  VERSIE: ${{ inputs.versie || github.ref_name }}
+jobs:
+  bouw:
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - {naam: scholar-frontend, bestand: Containerfile, overslaan: .containerignore}
+          - {naam: scholar-ingest, bestand: ingest/Containerfile, overslaan: ingest/Containerfile.containerignore}
+          - {naam: scholar-wiki, bestand: wiki/Containerfile, overslaan: wiki/Containerfile.containerignore}
+          - {naam: scholar-aanvoer, bestand: aanvoer/Containerfile, overslaan: aanvoer/Containerfile.containerignore}
+        platform:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.platform.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Docker leest het overslaanbestand onder de naam <Containerfile>.dockerignore.
+      - run: cp "${{ matrix.image.overslaan }}" "${{ matrix.image.bestand }}.dockerignore"
+      - run: |
+          beeld="$REGISTRY/${{ matrix.image.naam }}:${VERSIE#v}-${{ matrix.platform.arch }}"
+          docker build -f "${{ matrix.image.bestand }}" --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$beeld" .
+          docker push "$beeld"
+  samen:
+    needs: bouw
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          for naam in scholar-frontend scholar-ingest scholar-wiki scholar-aanvoer; do
+            beeld="$REGISTRY/$naam:${VERSIE#v}"
+            docker buildx imagetools create -t "$beeld" "$beeld-amd64" "$beeld-arm64"
+          done
