@@ -313,6 +313,7 @@ podSecurityContext:
 # Search, propositions and SPARQL. Scholar fills it again at every start; the
 # volume only keeps it available when the database restarts on its own.
 graphdb:
+  image: {registry: ghcr.io, repository: indentiaplatform/indentiadb-community, tag: "0.1.0"}
   auth:
     defaultPermission: none
     serviceTokens:
@@ -339,6 +340,7 @@ graphdb:
 # The wiki itself: articles, versions and who approved what. This volume is the
 # original. Back it up.
 wikidb:
+  image: {registry: ghcr.io, repository: indentiaplatform/indentiadb-community, tag: "0.1.0"}
   auth:
     # Everyone with a valid token reads; the engine decides who gets that far.
     defaultPermission: read
