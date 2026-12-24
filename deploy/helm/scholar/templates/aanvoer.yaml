@@ -1,0 +1,227 @@
+{{- with .Values.aanvoer }}
+{{- if .enabled }}
+{{- $pulsar := .pulsar.url | default $.Values.ingest.pulsar.url }}
+{{- if not (regexMatch "^pulsar(\\+ssl)?://" $pulsar) }}{{ fail "aanvoer.pulsar.url starts with pulsar:// or pulsar+ssl://" }}{{ end }}
+{{- $topic := .pulsar.topic | default (first (compact (default (list) $.Values.ingest.pulsar.topics))) | default "" }}
+{{- if not (contains "://" $topic) }}{{ fail "aanvoer.pulsar.topic is the full name, such as persistent://public/default/silver-ready" }}{{ end }}
+{{- if and .pulsar.existingTokenSecret .pulsar.existingTlsSecret }}{{ fail "aanvoer.pulsar: use a token or a client certificate, not both" }}{{ end }}
+{{- if not .marks }}{{ fail "aanvoer.marks is empty: nobody would be allowed to read the documents" }}{{ end }}
+{{- if .url }}
+{{- if not (regexMatch "^https?://[^/]+$" .url) }}{{ fail "aanvoer.url: scheme and host only, without a path or a slash at the end" }}{{ end }}
+{{- if ne $.Values.auth.mode "oidc" }}{{ fail "aanvoer.url needs auth.mode=oidc. Without a url you reach the app with kubectl port-forward" }}{{ end }}
+{{- if not .role }}{{ fail "aanvoer.role is required with aanvoer.url: otherwise everyone with an account could put documents on the bus" }}{{ end }}
+{{- end }}
+{{- $name := printf "%s-aanvoer" $.Release.Name }}
+{{- if not .persistence.existingClaim }}
+# Nothing in here is an original: without it the app converts the reports again.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "scholar.aanvoerLabels" $ | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .persistence.size }}
+---
+{{- end }}
+# One replica and Recreate: one work list, and the volume is ReadWriteOnce.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "scholar.aanvoerLabels" $ | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "scholar.aanvoerSelector" $ | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "scholar.aanvoerLabels" $ | nindent 8 }}
+      annotations:
+        kubectl.kubernetes.io/default-container: aanvoer
+        {{- if .url }}
+        checksum/aanmelden: {{ include "scholar.alpha" $ | sha256sum }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with $.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "scholar.podSecurityContext" $ | nindent 8 }}
+      containers:
+        {{- if .url }}
+        {{- include "scholar.aanmelden" (dict "root" $ "url" .url "cookie" "scholar-aanvoer-sessie" "public" false) | nindent 8 }}
+        {{- end }}
+        - name: aanvoer
+          image: {{ include "scholar.image" (dict "root" $ "image" .image "what" "aanvoer.image") | quote }}
+          imagePullPolicy: {{ .image.pullPolicy }}
+          env:
+            # Loopback: only oauth2-proxy in this pod, or `kubectl port-forward`, reaches the app.
+            - {name: BIND, value: "127.0.0.1"}
+            - {name: TENANT, value: {{ include "scholar.tenant" $ | quote }}}
+            {{- if .url }}
+            - {name: AANVOER_ADRES, value: {{ .url | quote }}}
+            - {name: AANVOER_ROL, value: {{ .role | quote }}}
+            {{- end }}
+            - {name: AANVOER_RECHTEN, value: {{ join "," .marks | quote }}}
+            - {name: AANVOER_BLADZIJDEN, value: {{ ternary "1" "0" .pageMarkers | quote }}}
+            - {name: AANVOER_OMZETTERS, value: {{ .converters | int | quote }}}
+            - {name: AANVOER_DRADEN, value: {{ .threads | int | quote }}}
+            - {name: PULSAR_URL, value: {{ $pulsar | quote }}}
+            - {name: PULSAR_TOPIC, value: {{ $topic | quote }}}
+            {{- if .pulsar.existingTokenSecret }}
+            - {name: PULSAR_TOKEN_FILE, value: /etc/pulsar-toegang/token}
+            {{- end }}
+            {{- if .pulsar.existingTlsSecret }}
+            - {name: PULSAR_TLS_CERT, value: /etc/pulsar-toegang/tls.crt}
+            - {name: PULSAR_TLS_KEY, value: /etc/pulsar-toegang/tls.key}
+            {{- end }}
+            {{- if $.Values.global.caConfigMap }}
+            - {name: PULSAR_CA_FILE, value: /etc/scholar-ca/ca.crt}
+            {{- end }}
+          startupProbe:
+            exec: &leeft
+              command: ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/healthz', timeout=10)"]
+            periodSeconds: 5
+            timeoutSeconds: 15
+            failureThreshold: 60
+          livenessProbe:
+            exec: *leeft
+            periodSeconds: 60
+            timeoutSeconds: 30
+            failureThreshold: 5
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          securityContext:
+            {{- include "scholar.closed" $ | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: data, mountPath: /data}
+            {{- if .dataset.existingClaim }}
+            - {name: dataset, mountPath: /dataset, readOnly: true}
+            {{- end }}
+            {{- if or .pulsar.existingTokenSecret .pulsar.existingTlsSecret }}
+            - {name: pulsar-toegang, mountPath: /etc/pulsar-toegang, readOnly: true}
+            {{- end }}
+            {{- if $.Values.global.caConfigMap }}
+            - {name: ca, mountPath: /etc/scholar-ca, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          persistentVolumeClaim: {claimName: {{ .persistence.existingClaim | default $name }}}
+        {{- with .dataset.existingClaim }}
+        - name: dataset
+          persistentVolumeClaim: {claimName: {{ . }}, readOnly: true}
+        {{- end }}
+        {{- with (coalesce .pulsar.existingTokenSecret .pulsar.existingTlsSecret) }}
+        - name: pulsar-toegang
+          secret: {secretName: {{ . }}, defaultMode: 0444}
+        {{- end }}
+        {{- if .url }}
+        - name: aanmelden
+          configMap: {name: {{ $.Release.Name }}-aanmelden}
+        - name: client
+          secret:
+            secretName: {{ required "auth.existingSecret is required: a Secret with the key client-secret" $.Values.auth.existingSecret }}
+            defaultMode: 0444
+            items: [{key: client-secret, path: client-secret}]
+        {{- end }}
+        {{- with $.Values.global.caConfigMap }}
+        - name: ca
+          configMap: {name: {{ . }}}
+        {{- end }}
+{{- if .url }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "scholar.aanvoerLabels" $ | nindent 4 }}
+  {{- with .service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .service.type }}
+  selector:
+    {{- include "scholar.aanvoerSelector" $ | nindent 4 }}
+  ports:
+    - {name: http, port: {{ .service.port }}, targetPort: http, protocol: TCP}
+{{- if .ingress.enabled }}
+{{- $host := (urlParse .url).host | splitList ":" | first }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "scholar.aanvoerLabels" $ | nindent 4 }}
+  {{- with .ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .ingress.tlsSecret }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: {{ .ingress.tlsSecret }}
+  {{- end }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}
+                port: {name: http}
+{{- end }}
+{{- end }}
+{{- if $.Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "scholar.aanvoerLabels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "scholar.aanvoerSelector" $ | nindent 6 }}
+  policyTypes: [Ingress]
+  {{- if .url }}
+  ingress:
+    - ports:
+        - {port: http, protocol: TCP}
+      {{- with $.Values.networkPolicy.ingressFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

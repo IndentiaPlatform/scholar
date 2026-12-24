@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DocLang Viewer</title>
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/svg+xml" href="assets/doclang_v3_sail.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="viewer.css">
+  <script>
+    // Set the theme before the first paint (viewer.js keeps it in step afterwards).
+    (() => {
+      let theme = "system";
+      try { theme = localStorage.getItem("doclang-viewer-theme") || theme; } catch { /* storage not accessible */ }
+      if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = theme;
+      // Embedded: nothing shows until the page has said how (its look, its samples), see initHostHandoff().
+      if (new URLSearchParams(location.search).get("source") === "embed") document.documentElement.classList.add("host-pending");
+    })();
+  </script>
+</head>
+<body class="demo-loading">
+  <div id="cursor-hint" class="cursor-hint" role="tooltip" hidden></div>
+
+  <header>
+    <div class="header-brand">
+      <a href="#" class="header-home" id="home-link" title="Back to the start screen">
+        <img src="assets/doclang_v3_sail.svg" alt="" class="header-logo">
+        <h1>DocLang Viewer</h1>
+      </a>
+      <nav class="page-nav" id="page-nav" hidden>
+        <div class="page-nav-btns">
+          <button type="button" id="btn-first" class="page-nav-btn" disabled aria-label="First page" title="First page">
+            <svg class="page-nav-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M4 3.5v9M11.5 3.5 6.5 8l5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </button>
+          <button type="button" id="btn-prev" class="page-nav-btn" disabled aria-label="Previous page" title="Previous page">
+            <svg class="page-nav-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M10.5 3.5 5.5 8l5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </button>
+          <button type="button" id="btn-next" class="page-nav-btn" disabled aria-label="Next page" title="Next page">
+            <svg class="page-nav-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M5.5 3.5 10.5 8l-5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </button>
+        </div>
+        <div class="page-indicator" id="page-indicator">
+          <span class="page-indicator-static">Page&nbsp;</span>
+          <input
+            type="text"
+            inputmode="numeric"
+            id="page-number-input"
+            class="page-number-input"
+            value="1"
+            aria-label="Page number"
+            disabled
+          >
+          <span class="page-indicator-suffix" id="page-count-indicator">&nbsp;of 1</span>
+        </div>
+      </nav>
+      <nav class="page-nav layout-nav" id="layout-nav" hidden>
+        <div class="page-nav-btns">
+          <button type="button" id="btn-bbox-prev" class="page-nav-btn" disabled aria-label="Select previous layout element" title="Select previous element (P)">
+            <svg class="page-nav-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M10.5 3.5 5.5 8l5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </button>
+          <button type="button" id="btn-bbox-next" class="page-nav-btn" disabled aria-label="Select next layout element" title="Select next element (N)">
+            <svg class="page-nav-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M5.5 3.5 10.5 8l-5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </button>
+        </div>
+        <span class="layout-nav-label">Layout</span>
+      </nav>
+    </div>
+    <div class="header-center">
+      <span class="doc-label" id="doc-label" hidden></span>
+    </div>
+    <div class="toolbar">
+      <div class="toolbar-options-wrap">
+        <button
+          type="button"
+          class="toolbar-options-btn"
+          id="btn-toolbar-options"
+          aria-expanded="false"
+          aria-controls="toolbar-options-panel"
+          aria-haspopup="true"
+        >
+          Settings
+        </button>
+        <div class="toolbar-options-panel" id="toolbar-options-panel" role="menu" hidden>
+          <div class="viewer-settings-header">
+            <h2 class="viewer-settings-title">Settings</h2>
+            <button type="button" class="viewer-settings-close" id="btn-toolbar-options-close" aria-label="Close settings">×</button>
+          </div>
+          <div class="toolbar-options-body">
+            <div class="toolbar-options-heading">Views</div>
+            <div class="toolbar-options-submenu">
+              <div class="toolbar-options-row">
+                <label class="toolbar-options-item toolbar-options-item-flex" id="toggle-file-pane-label">
+                  <input type="checkbox" id="toggle-file-pane" checked role="menuitemcheckbox">
+                  <span>Files</span>
+                </label>
+                <div class="view-toggle" id="file-placement-toggle" role="group" aria-label="Files placement">
+                  <button type="button" class="view-toggle-btn view-toggle-icon" data-file-placement="top" title="Files on top" aria-label="Files on top" aria-pressed="true"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.25"/><rect x="1.5" y="2.5" width="13" height="3.75" rx="1" fill="currentColor"/></svg></button>
+                  <button type="button" class="view-toggle-btn view-toggle-icon" data-file-placement="bottom" title="Files at the bottom" aria-label="Files at the bottom" aria-pressed="false"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.25"/><rect x="1.5" y="9.75" width="13" height="3.75" rx="1" fill="currentColor"/></svg></button>
+                  <button type="button" class="view-toggle-btn view-toggle-icon" data-file-placement="left" title="Files on the left" aria-label="Files on the left" aria-pressed="false"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.25"/><rect x="1.5" y="2.5" width="4.5" height="11" rx="1" fill="currentColor"/></svg></button>
+                  <button type="button" class="view-toggle-btn view-toggle-icon" data-file-placement="right" title="Files on the right" aria-label="Files on the right" aria-pressed="false"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.25"/><rect x="10" y="2.5" width="4.5" height="11" rx="1" fill="currentColor"/></svg></button>
+                </div>
+              </div>
+              <label class="toolbar-options-item" id="toggle-page-pane-label">
+                <input type="checkbox" id="toggle-page-pane" checked role="menuitemcheckbox">
+                <span>Original</span>
+              </label>
+              <label class="toolbar-options-item" id="toggle-markup-pane-label">
+                <input type="checkbox" id="toggle-markup-pane" checked role="menuitemcheckbox">
+                <span>DocLang</span>
+              </label>
+              <label class="toolbar-options-item" id="toggle-reading-pane-label">
+                <input type="checkbox" id="toggle-reading-pane" checked role="menuitemcheckbox">
+                <span>Preview</span>
+              </label>
+              <div class="toolbar-options-divider" role="separator"></div>
+              <button type="button" class="toolbar-options-reset" id="btn-reset-pane-layout" role="menuitem">
+                Reset views
+              </button>
+            </div>
+            <div class="toolbar-options-divider" role="separator"></div>
+            <div class="toolbar-options-heading">Pages</div>
+            <div class="toolbar-options-row toolbar-options-choice">
+              <span class="toolbar-options-choice-label" id="page-layout-label">Display</span>
+              <div class="view-toggle" id="page-layout-toggle" role="group" aria-labelledby="page-layout-label">
+                <button
+                  type="button"
+                  class="view-toggle-btn"
+                  id="btn-page-layout-single"
+                  title="Every pane shows one page at a time"
+                  aria-pressed="false"
+                >Single</button>
+                <button
+                  type="button"
+                  class="view-toggle-btn"
+                  id="btn-page-layout-continuous"
+                  title="All pages, one after the other, in the Original, the DocLang and the Flowing Preview (the Paged Preview shows the current page); the page at the centre of the pane you scroll is the current one"
+                  aria-pressed="true"
+                >Continuous</button>
+              </div>
+            </div>
+            <div class="toolbar-options-row toolbar-options-choice">
+              <span class="toolbar-options-choice-label" id="page-fit-label">Fit</span>
+              <div class="view-toggle" id="page-fit-toggle" role="group" aria-labelledby="page-fit-label">
+                <button
+                  type="button"
+                  class="view-toggle-btn"
+                  id="btn-page-fit-page"
+                  title="At 100% zoom, a whole page of the Original fits the pane"
+                  aria-pressed="true"
+                >Page</button>
+                <button
+                  type="button"
+                  class="view-toggle-btn"
+                  id="btn-page-fit-width"
+                  title="At 100% zoom, a page of the Original fits the pane's width"
+                  aria-pressed="false"
+                >Width</button>
+              </div>
+            </div>
+            <div class="toolbar-options-divider" role="separator"></div>
+            <div class="toolbar-options-heading">Appearance</div>
+            <div class="toolbar-options-row toolbar-options-choice">
+              <span class="toolbar-options-choice-label" id="theme-label">Theme</span>
+              <div class="view-toggle" id="theme-toggle" role="group" aria-labelledby="theme-label">
+                <button type="button" class="view-toggle-btn" data-theme-choice="system" title="Follow the system" aria-pressed="true">System</button>
+                <button type="button" class="view-toggle-btn" data-theme-choice="light" aria-pressed="false">Light</button>
+                <button type="button" class="view-toggle-btn" data-theme-choice="dark" aria-pressed="false">Dark</button>
+              </div>
+            </div>
+            <div class="toolbar-options-divider" role="separator"></div>
+            <div class="toolbar-options-features" id="toolbar-options-features">
+              <label class="toolbar-options-item" data-switch="editing" title="Edit the document: inspector, bbox handles, add and remove elements, drag to reorder, edit the source">
+                <input type="checkbox" id="toggle-editing" role="menuitemcheckbox">
+                <span>Editing</span>
+              </label>
+              <label class="toolbar-options-item" data-switch="demo" title="Open the samples when the viewer opens without a file">
+                <input type="checkbox" id="toggle-demo" role="menuitemcheckbox">
+                <span>Open samples on launch</span>
+              </label>
+            </div>
+            <div class="toolbar-options-row">
+              <label class="toolbar-options-item toolbar-options-item-flex" id="toggle-hotkeys-label">
+                <input type="checkbox" id="toggle-hotkeys" role="menuitemcheckbox">
+                <span>Hotkeys</span>
+              </label>
+              <button
+                type="button"
+                class="toolbar-options-info-btn"
+                id="btn-hotkeys-info"
+                aria-label="Show keyboard shortcuts"
+                aria-haspopup="dialog"
+                aria-controls="help-overlay"
+                title="Keyboard shortcuts"
+              >i</button>
+            </div>
+            <div class="toolbar-options-divider" role="separator"></div>
+            <button type="button" class="toolbar-options-reset" id="btn-reset-all-settings" role="menuitem" title="Clear all saved settings of every pane and reload">
+              Reset all settings
+            </button>
+          </div>
+        </div>
+      </div>
+      <span class="header-divider" aria-hidden="true"></span>
+      <span class="toolbar-file-group" id="toolbar-file-group">
+        <label class="file-btn" id="open-file-btn">
+          Open
+          <input type="file" id="input-archive" multiple accept=".dclx,.zip,.dclg,.xml,application/zip,application/xml,text/xml">
+        </label>
+        <button type="button" id="btn-download-file" aria-disabled="true" title="Download is available once a file is open">Download</button>
+      </span>
+      <span class="header-divider" aria-hidden="true"></span>
+      <a href="https://doclang.ai/" class="header-site-link">doclang.ai</a>
+    </div>
+  </header>
+
+  <div class="help-overlay-layer" id="help-overlay-layer" hidden>
+    <button
+      type="button"
+      class="help-overlay-scrim"
+      id="help-overlay-scrim"
+      tabindex="-1"
+      aria-label="Close keyboard shortcuts"
+    ></button>
+    <aside class="help-overlay" id="help-overlay" role="dialog" aria-modal="true" aria-labelledby="help-overlay-title">
+      <div class="help-overlay-header">
+        <h2 class="help-overlay-title" id="help-overlay-title">Keyboard shortcuts</h2>
+        <button type="button" class="help-overlay-close" id="btn-help-overlay-close" aria-label="Close">×</button>
+      </div>
+      <div class="help-overlay-body">
+        <section class="help-shortcut-group">
+          <h3>General</h3>
+          <div class="help-shortcut-list">
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>?</kbd></span>
+              <span class="help-shortcut-desc">Show this help</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>Esc</kbd></span>
+              <span class="help-shortcut-desc">Close this help</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd class="mod-key" data-key="O">Ctrl+O</kbd></span>
+              <span class="help-shortcut-desc">Open a file</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>Shift</kbd><kbd>R</kbd></span>
+              <span class="help-shortcut-desc">Reload the file from disk</span>
+            </div>
+          </div>
+        </section>
+        <section class="help-shortcut-group">
+          <h3>Navigation</h3>
+          <div class="help-shortcut-list">
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>K</kbd></span>
+              <span class="help-shortcut-desc">Previous file</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>J</kbd></span>
+              <span class="help-shortcut-desc">Next file</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>&larr;</kbd><span class="help-shortcut-or">or</span><kbd>PgUp</kbd></span>
+              <span class="help-shortcut-desc">Previous page</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>&rarr;</kbd><span class="help-shortcut-or">or</span><kbd>PgDn</kbd></span>
+              <span class="help-shortcut-desc">Next page</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>P</kbd></span>
+              <span class="help-shortcut-desc">Previous layout element</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>N</kbd></span>
+              <span class="help-shortcut-desc">Next layout element</span>
+            </div>
+          </div>
+        </section>
+        <section class="help-shortcut-group">
+          <h3>Panes</h3>
+          <div class="help-shortcut-list">
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>0</kbd></span>
+              <span class="help-shortcut-desc">Show / hide Files</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>1</kbd></span>
+              <span class="help-shortcut-desc">Show / hide Original</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>2</kbd></span>
+              <span class="help-shortcut-desc">Show / hide DocLang</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>3</kbd></span>
+              <span class="help-shortcut-desc">Show / hide Preview</span>
+            </div>
+          </div>
+        </section>
+        <section class="help-shortcut-group" data-requires="tokens">
+          <h3>Tokens (in token mode)</h3>
+          <div class="help-shortcut-list">
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>,</kbd></span>
+              <span class="help-shortcut-desc">Previous token</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>.</kbd></span>
+              <span class="help-shortcut-desc">Next token</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>Space</kbd></span>
+              <span class="help-shortcut-desc">Play / pause the trace</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>Esc</kbd></span>
+              <span class="help-shortcut-desc">Stop the trace</span>
+            </div>
+          </div>
+        </section>
+        <section class="help-shortcut-group">
+          <h3>Overlays</h3>
+          <div class="help-shortcut-list">
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>L</kbd></span>
+              <span class="help-shortcut-desc">Whole layout</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>D</kbd></span>
+              <span class="help-shortcut-desc">Body layer</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>U</kbd></span>
+              <span class="help-shortcut-desc">Furniture layer</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>G</kbd></span>
+              <span class="help-shortcut-desc">Background layer</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>R</kbd></span>
+              <span class="help-shortcut-desc">Reading order</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>I</kbd></span>
+              <span class="help-shortcut-desc">Picture contents</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>T</kbd></span>
+              <span class="help-shortcut-desc">Table contents</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>F</kbd></span>
+              <span class="help-shortcut-desc">Fragments</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>X</kbd></span>
+              <span class="help-shortcut-desc">Cross-references</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>C</kbd></span>
+              <span class="help-shortcut-desc">Captions</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>V</kbd></span>
+              <span class="help-shortcut-desc">Key-value pairs</span>
+            </div>
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>B</kbd></span>
+              <span class="help-shortcut-desc">Badges</span>
+            </div>
+          </div>
+        </section>
+        <section class="help-shortcut-group" data-requires="editing">
+          <h3>Actions</h3>
+          <div class="help-shortcut-list">
+            <div class="help-shortcut-row">
+              <span class="help-shortcut-keys"><kbd>E</kbd></span>
+              <span class="help-shortcut-desc">Edit the raw source</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <div class="file-change-banner" id="file-change-banner" role="status" hidden>
+    <span id="file-change-text"></span>
+    <button type="button" id="btn-file-reload">Reload</button>
+    <button type="button" id="btn-file-change-dismiss" aria-label="Dismiss">Dismiss</button>
+  </div>
+
+  <p class="drop-banner" id="drop-banner">Drop to open another file</p>
+
+  <div class="empty-state" id="empty-state">
+    <div class="empty-state-inner">
+      <div class="empty-state-loading" id="empty-state-loading" role="status" aria-live="polite" aria-label="Loading a sample">
+        <div class="loading-spinner" aria-hidden="true"></div>
+        <p class="empty-state-title">Loading sample…</p>
+        <p class="empty-state-meta" id="empty-state-loading-name">Preparing the document</p>
+      </div>
+      <div class="empty-state-prompt" id="empty-state-prompt">
+        <p class="empty-state-title">Drop a DocLang file here</p>
+        <p class="empty-state-meta">Supported file types: <span id="empty-state-file-types"></span></p>
+        <div class="empty-state-buttons">
+          <button type="button" class="empty-state-btn is-primary" id="choose-file-link">Choose a file</button>
+        </div>
+        <section class="empty-state-samples" id="empty-state-samples" data-requires="demo" aria-labelledby="empty-state-samples-title" hidden>
+          <p class="empty-state-or" aria-hidden="true"><span>or</span></p>
+          <h2 class="empty-state-heading" id="empty-state-samples-title">Try a sample</h2>
+          <div class="sample-cards" id="sample-cards"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <main class="split" id="main">
+    <section class="pane pane-file">
+      <div class="pane-header pane-file-header">
+        <span class="pane-header-title">Files</span>
+        <button
+          type="button"
+          class="file-pane-close-all"
+          id="btn-file-pane-close-all"
+          hidden
+          aria-label="Clear all open files"
+          title="Clear all open files"
+        >Clear</button>
+      </div>
+      <div class="pane-body" id="file-pane"></div>
+    </section>
+    <div
+      class="pane-splitter"
+      id="splitter-0"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize Files and Original panes"
+      tabindex="0"
+      hidden
+    ></div>
+    <section class="pane pane-page-view">
+      <div class="pane-header pane-page-header">
+        <span class="pane-header-title">Original</span>
+        <div class="pane-page-controls">
+          <div class="page-zoom-control" id="page-zoom-label" hidden>
+            <label class="page-zoom-control-label" for="page-zoom">
+              <span aria-hidden="true">Zoom</span>
+            </label>
+            <span class="page-zoom-track" id="page-zoom-track">
+              <input
+                type="range"
+                id="page-zoom"
+                min="20"
+                max="300"
+                step="5"
+                value="100"
+                aria-valuemin="20"
+                aria-valuemax="300"
+                aria-valuenow="100"
+                aria-label="Page zoom"
+              >
+              <button
+                type="button"
+                class="page-zoom-fit-mark"
+                id="page-zoom-fit-mark"
+                title="Fit to width (100%)"
+                aria-label="Zoom to fit the width (100%)"
+                hidden
+              ></button>
+            </span>
+            <button
+              type="button"
+              id="page-zoom-reset"
+              class="page-zoom-reset"
+              title="Reset zoom"
+              aria-label="Reset zoom"
+              disabled
+            >100%</button>
+          </div>
+          <button
+            type="button"
+            class="pane-settings-toggle"
+            id="btn-settings-toggle"
+            hidden
+            aria-expanded="false"
+            aria-controls="page-settings"
+          >
+            Overlays
+          </button>
+        </div>
+      </div>
+      <div class="page-edit-bar" id="page-edit-bar" aria-label="Add elements and threads" hidden>
+          <button type="button" class="pane-action-btn" id="btn-add-parent" title="Draw a box on the page to wrap the selected element in a new group" hidden>+ Parent</button>
+          <button type="button" class="pane-action-btn" id="btn-add-prev" title="Draw a box on the page to add a new element right before the selected one" hidden>+ Prev</button>
+          <button type="button" class="pane-action-btn" id="btn-add-next" title="Draw a box on the page to add a new element right after the selected one" hidden>+ Next</button>
+          <button type="button" class="pane-action-btn" id="btn-add-child" title="Draw a box on the page to add a new element inside the selected one" hidden>+ Child</button>
+          <button type="button" class="pane-action-btn" id="btn-add-thread" title="Connect two bounding boxes with a thread (continuation across columns or pages)" hidden>+ Thread</button>
+      </div>
+      <div class="pane-page-layout">
+        <div class="pane-body" id="page-pane"></div>
+        <div class="viewer-settings-layer" id="page-settings-layer" hidden>
+          <button
+            type="button"
+            class="viewer-settings-scrim"
+            id="page-settings-scrim"
+            tabindex="-1"
+            aria-label="Close overlays"
+          ></button>
+          <aside
+            class="viewer-settings"
+            id="page-settings"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="page-settings-title"
+          >
+            <div class="viewer-settings-header">
+              <h2 class="viewer-settings-title" id="page-settings-title">Overlays</h2>
+              <button type="button" class="viewer-settings-close" id="btn-page-settings-close" aria-label="Close overlays">×</button>
+            </div>
+            <div class="viewer-settings-body">
+              <label class="settings-option settings-option-primary" id="show-all-bboxes-label">
+                <input type="checkbox" id="show-all-bboxes" checked>
+                <span>Layout</span>
+              </label>
+              <div class="settings-subgroup" id="layout-subtoggles">
+                <div class="arrow-layer-row">
+                  <label class="settings-option settings-option-sub" id="layout-layers-label" title="Select or deselect all layers">
+                    <input type="checkbox" data-select-all="layers">
+                    <span>Layers</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="arrow-style-btn"
+                    data-arrow-style-toggle="layers"
+                    aria-expanded="false"
+                    aria-controls="arrow-fields-layers"
+                    aria-label="Layer visibility options"
+                    title="Layers"
+                  ></button>
+                </div>
+                <div class="arrow-style-fields" id="arrow-fields-layers" hidden>
+                  <label class="settings-option settings-option-sub" id="show-layout-body-label">
+                    <input type="checkbox" id="show-layout-body" checked>
+                    <span>Body</span>
+                  </label>
+                  <label class="settings-option settings-option-sub" id="show-layout-furniture-label">
+                    <input type="checkbox" id="show-layout-furniture" checked>
+                    <span>Furniture</span>
+                  </label>
+                  <label class="settings-option settings-option-sub" id="show-layout-background-label">
+                    <input type="checkbox" id="show-layout-background" checked>
+                    <span>Background</span>
+                  </label>
+                </div>
+                <div class="arrow-layer-row">
+                  <label class="settings-option settings-option-sub" id="layout-types-label" title="Select or deselect all types">
+                    <input type="checkbox" data-select-all="types">
+                    <span>Types</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="arrow-style-btn"
+                    data-arrow-style-toggle="types"
+                    aria-expanded="false"
+                    aria-controls="arrow-fields-types"
+                    aria-label="Element type visibility options"
+                    title="Types"
+                  ></button>
+                </div>
+                <div class="arrow-style-fields arrow-style-fields-types" id="arrow-fields-types" hidden></div>
+
+                <div class="arrow-layer-row">
+                  <label class="settings-option settings-option-sub" id="show-reading-order-label">
+                    <input type="checkbox" id="show-reading-order">
+                    <span>Reading order</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="arrow-style-btn"
+                    data-arrow-style-toggle="readingOrder"
+                    aria-expanded="false"
+                    aria-controls="arrow-fields-readingOrder"
+                    aria-label="Reading-order arrow style"
+                    title="Arrow style"
+                  ></button>
+                </div>
+                <div class="arrow-style-fields" id="arrow-fields-readingOrder" hidden>
+                  <label>Color
+                    <input type="color" data-arrow-layer="readingOrder" data-arrow-field="color">
+                  </label>
+                  <label>Thickness
+                    <input type="range" min="0.5" max="6" step="0.5" data-arrow-layer="readingOrder" data-arrow-field="width">
+                  </label>
+                  <label>Head
+                    <input type="range" min="3" max="14" step="1" data-arrow-layer="readingOrder" data-arrow-field="head">
+                  </label>
+                  <label>Line
+                    <select data-arrow-layer="readingOrder" data-arrow-field="style">
+                      <option value="solid">Solid</option>
+                      <option value="dashed">Dashed</option>
+                      <option value="dotted">Dotted</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="arrow-layer-row">
+                  <label class="settings-option settings-option-sub" id="show-fragment-links-label">
+                    <input type="checkbox" id="show-fragment-links">
+                    <span>Fragments</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="arrow-style-btn"
+                    data-arrow-style-toggle="fragment"
+                    aria-expanded="false"
+                    aria-controls="arrow-fields-fragment"
+                    aria-label="Fragment arrow style"
+                    title="Arrow style"
+                  ></button>
+                </div>
+                <div class="arrow-style-fields" id="arrow-fields-fragment" hidden>
+                  <label>Color
+                    <input type="color" data-arrow-layer="fragment" data-arrow-field="color">
+                  </label>
+                  <label>Thickness
+                    <input type="range" min="0.5" max="6" step="0.5" data-arrow-layer="fragment" data-arrow-field="width">
+                  </label>
+                  <label>Head
+                    <input type="range" min="3" max="14" step="1" data-arrow-layer="fragment" data-arrow-field="head">
+                  </label>
+                  <label>Line
+                    <select data-arrow-layer="fragment" data-arrow-field="style">
+                      <option value="solid">Solid</option>
+                      <option value="dashed">Dashed</option>
+                      <option value="dotted">Dotted</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="arrow-layer-row">
+                  <label class="settings-option settings-option-sub" id="show-xref-links-label">
+                    <input type="checkbox" id="show-xref-links">
+                    <span title="Cross-references">Cross-references</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="arrow-style-btn"
+                    data-arrow-style-toggle="xref"
+                    aria-expanded="false"
+                    aria-controls="arrow-fields-xref"
+                    aria-label="Cross-reference arrow style"
+                    title="Arrow style"
+                  ></button>
+                </div>
+                <div class="arrow-style-fields" id="arrow-fields-xref" hidden>
+                  <label>Color
+                    <input type="color" data-arrow-layer="xref" data-arrow-field="color">
+                  </label>
+                  <label>Thickness
+                    <input type="range" min="0.5" max="6" step="0.5" data-arrow-layer="xref" data-arrow-field="width">
+                  </label>
+                  <label>Head
+                    <input type="range" min="3" max="14" step="1" data-arrow-layer="xref" data-arrow-field="head">
+                  </label>
+                  <label>Line
+                    <select data-arrow-layer="xref" data-arrow-field="style">
+                      <option value="solid">Solid</option>
+                      <option value="dashed">Dashed</option>
+                      <option value="dotted">Dotted</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="arrow-layer-row">
+                  <label class="settings-option settings-option-sub" id="show-caption-links-label">
+                    <input type="checkbox" id="show-caption-links">
+                    <span>Captions</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="arrow-style-btn"
+                    data-arrow-style-toggle="caption"
+                    aria-expanded="false"
+                    aria-controls="arrow-fields-caption"
+                    aria-label="Caption arrow style"
+                    title="Arrow style"
+                  ></button>
+                </div>
+                <div class="arrow-style-fields" id="arrow-fields-caption" hidden>
+                  <label>Color
+                    <input type="color" data-arrow-layer="caption" data-arrow-field="color">
+                  </label>
+                  <label>Thickness
+                    <input type="range" min="0.5" max="6" step="0.5" data-arrow-layer="caption" data-arrow-field="width">
+                  </label>
+                  <label>Head
+                    <input type="range" min="3" max="14" step="1" data-arrow-layer="caption" data-arrow-field="head">
+                  </label>
+                  <label>Line
+                    <select data-arrow-layer="caption" data-arrow-field="style">
+                      <option value="solid">Solid</option>
+                      <option value="dashed">Dashed</option>
+                      <option value="dotted">Dotted</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="arrow-layer-row">
+                  <label class="settings-option settings-option-sub" id="show-key-value-links-label">
+                    <input type="checkbox" id="show-key-value-links">
+                    <span>Key-value pairs</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="arrow-style-btn"
+                    data-arrow-style-toggle="keyValue"
+                    aria-expanded="false"
+                    aria-controls="arrow-fields-keyValue"
+                    aria-label="Key-value pair arrow style"
+                    title="Arrow style"
+                  ></button>
+                </div>
+                <div class="arrow-style-fields" id="arrow-fields-keyValue" hidden>
+                  <label>Color
+                    <input type="color" data-arrow-layer="keyValue" data-arrow-field="color">
+                  </label>
+                  <label>Thickness
+                    <input type="range" min="0.5" max="6" step="0.5" data-arrow-layer="keyValue" data-arrow-field="width">
+                  </label>
+                  <label>Head
+                    <input type="range" min="3" max="14" step="1" data-arrow-layer="keyValue" data-arrow-field="head">
+                  </label>
+                  <label>Line
+                    <select data-arrow-layer="keyValue" data-arrow-field="style">
+                      <option value="solid">Solid</option>
+                      <option value="dashed">Dashed</option>
+                      <option value="dotted">Dotted</option>
+                    </select>
+                  </label>
+                </div>
+
+                <label class="settings-option settings-option-sub" id="show-layout-badges-label">
+                  <input type="checkbox" id="show-layout-badges" checked>
+                  <span>Badges</span>
+                </label>
+              </div>
+
+              <div class="settings-divider" role="separator"></div>
+              <button type="button" class="overlays-reset" id="btn-overlays-reset">Reset all</button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+    <div
+      class="pane-splitter"
+      id="splitter-1"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize Original and DocLang panes"
+      tabindex="0"
+      hidden
+    ></div>
+    <section class="pane pane-markup">
+      <div class="pane-header pane-markup-header">
+        <span class="pane-header-title">DocLang</span>
+        <div class="pane-header-actions">
+          <div class="view-toggle" id="markup-view-toggle" role="group" aria-label="DocLang view" hidden>
+            <button type="button" class="view-toggle-btn" id="btn-view-raw" aria-pressed="false" title="Edit the raw DocLang source (E)">Raw</button>
+            <button type="button" class="view-toggle-btn" id="btn-view-visual" aria-pressed="true" title="Edit visually">Visual</button>
+            <button type="button" class="view-toggle-btn" id="btn-view-tokens" aria-pressed="false" data-requires="tokens" title="The formatted DocLang with its tokens, using an indicative DocLang-aware tokenizer based on Granite-Docling">Tokens</button>
+          </div>
+            <!-- Undo / redo icons: Lucide (https://lucide.dev, ISC license, see vendor/lucide/LICENSE), inlined. -->
+          <button type="button" class="pane-action-btn icon-btn" id="btn-undo" title="Undo the last edit (Ctrl/Cmd+Z)" aria-label="Undo" hidden><svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
+          <button type="button" class="pane-action-btn icon-btn" id="btn-redo" title="Redo the undone edit (Ctrl/Cmd+Shift+Z)" aria-label="Redo" hidden><svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg></button>
+          <button type="button" class="pane-action-btn" id="btn-revert" title="Discard unsaved changes and go back to the last saved version" hidden>Discard</button>
+          <button type="button" class="pane-action-btn primary" id="btn-save" title="Save the changes to the file" hidden>Save</button>
+        </div>
+      </div>
+      <div class="edit-error" id="edit-error" role="alert" hidden></div>
+      <div class="inspector" id="inspector" aria-label="Selected element" hidden></div>
+      <div class="pane-reading-layout pane-markup-layout">
+        <div class="pane-body" id="markup-pane" tabindex="-1"></div>
+      </div>
+      <div class="validation-panel" id="validation-panel" role="region" aria-label="Validation results" hidden>
+        <div class="validation-panel-header">
+          <span class="validation-panel-summary" id="validation-summary"></span>
+          <button type="button" class="validation-panel-close" id="btn-validation-close" aria-label="Close validation results">×</button>
+        </div>
+        <ol class="validation-issues" id="validation-issues"></ol>
+      </div>
+      <div class="pane-statusbar">
+        <span class="edit-draft-problem" id="edit-draft-problem" role="status" hidden></span>
+        <div class="token-bar" id="token-bar" data-requires="tokens" aria-label="Token stats" hidden>
+          <div class="token-nav" id="token-nav">
+            <div class="page-nav-btns">
+              <button type="button" id="btn-token-start" class="page-nav-btn" aria-label="Back to the page's first token" title="Back to the page's first token">
+                <svg class="page-nav-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                  <path d="M4.5 3.5v9M12 3.5 7 8l5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </button>
+              <button type="button" id="btn-token-prev" class="page-nav-btn" aria-label="Previous token" title="Previous token">
+                <svg class="page-nav-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                  <path d="M10.5 3.5 5.5 8l5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </button>
+              <button type="button" id="btn-token-next" class="page-nav-btn" aria-label="Next token" title="Next token">
+                <svg class="page-nav-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                  <path d="M5.5 3.5 10.5 8l-5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </button>
+            </div>
+            <button type="button" class="page-nav-btn token-play-btn" id="btn-token-play" aria-label="Trace DocLang, token by token"></button>
+            <input type="range" class="token-scrub" id="token-scrub" min="0" max="0" value="0" aria-label="Tokens written">
+            <!-- The speed is picked from a menu that opens upwards, all of it in view (a <select> at the bottom of the
+                 window opens on the chosen speed, with the faster ones out of view); the <select> keeps the value. -->
+            <span class="token-speed-wrap">
+              <button
+                type="button"
+                class="token-speed-btn"
+                id="token-speed-btn"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                aria-controls="token-speed-menu"
+                aria-label="Trace speed in tokens per second"
+                title="Trace speed"
+              >100 tok/s</button>
+              <ul class="token-speed-menu" id="token-speed-menu" role="listbox" aria-label="Trace speed" hidden></ul>
+            </span>
+            <select class="token-speed" id="token-speed" hidden tabindex="-1" aria-hidden="true"></select>
+          </div>
+          <span class="token-counter" id="token-counter"></span>
+        </div>
+        <button
+          type="button"
+          class="validate-btn"
+          id="btn-validate"
+          data-status="idle"
+          aria-expanded="false"
+          aria-controls="validation-panel"
+          title="Validate against the DocLang XSD"
+        >Validate XSD</button>
+      </div>
+    </section>
+    <div
+      class="pane-splitter"
+      id="splitter-2"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize DocLang and Preview panes"
+      tabindex="0"
+      hidden
+    ></div>
+    <section class="pane pane-reading">
+      <div class="pane-header pane-reading-header">
+        <span class="pane-header-title">Preview</span>
+        <div class="pane-header-actions">
+          <div class="view-toggle" role="group" aria-label="Reading layout">
+            <button
+              type="button"
+              class="view-toggle-btn"
+              id="btn-reading-layout-pageless"
+              aria-pressed="false"
+            >Flowing</button>
+            <button
+              type="button"
+              class="view-toggle-btn"
+              id="btn-reading-layout-paged"
+              aria-pressed="true"
+            >Paged</button>
+          </div>
+          <span
+            class="paged-flow-note"
+            id="paged-flow-note"
+            title="Nothing on this page has a place on it, so the Paged Preview shows it as flowing text"
+            hidden
+          >No locations · flowing</span>
+            <button
+            type="button"
+            class="pane-settings-toggle"
+            id="btn-reading-settings-toggle"
+            hidden
+            aria-expanded="false"
+              aria-controls="reading-settings"
+            >
+              Overlays
+            </button>
+        </div>
+      </div>
+      <div class="pane-reading-layout">
+        <div class="pane-body" id="rendered-pane"></div>
+        <div class="viewer-settings-layer" id="reading-settings-layer" hidden>
+          <button
+            type="button"
+            class="viewer-settings-scrim"
+            id="reading-settings-scrim"
+            tabindex="-1"
+            aria-label="Close overlays"
+          ></button>
+          <aside
+            class="viewer-settings"
+            id="reading-settings"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reading-settings-title"
+          >
+            <div class="viewer-settings-header">
+              <h2 class="viewer-settings-title" id="reading-settings-title">Overlays</h2>
+              <button type="button" class="viewer-settings-close" id="btn-reading-settings-close" aria-label="Close overlays">×</button>
+            </div>
+            <div class="viewer-settings-body">
+              <label class="settings-option settings-option-primary" title="Select or deselect all layers">
+                <input type="checkbox" id="show-reading-layers" checked>
+                <span>Layers</span>
+              </label>
+              <div class="settings-subgroup" id="reading-layer-toggles" role="group" aria-label="Layers">
+                <label class="settings-option settings-option-sub" id="show-reading-furniture-label">
+                  <input type="checkbox" id="show-reading-furniture" checked>
+                  <span>Furniture</span>
+                </label>
+                <label class="settings-option settings-option-sub" id="show-reading-background-label">
+                  <input type="checkbox" id="show-reading-background" checked>
+                  <span>Background</span>
+                </label>
+              </div>
+              <div class="arrow-layer-row">
+                <label class="settings-option settings-option-primary" id="show-reading-bboxes-label" title="Outline the box of each element in the Paged layout">
+                  <input type="checkbox" id="show-reading-bboxes" checked>
+                  <span>Bounding boxes</span>
+                </label>
+                <button
+                  type="button"
+                  class="arrow-style-btn"
+                  id="btn-reading-bbox-style"
+                  aria-expanded="false"
+                  aria-controls="reading-bbox-fields"
+                  aria-label="Bounding box style"
+                  title="Box style"
+                ></button>
+              </div>
+              <div class="arrow-style-fields" id="reading-bbox-fields" hidden>
+                <label>Color
+                  <input type="color" data-reading-bbox="color">
+                </label>
+                <label>Thickness
+                  <input type="range" min="0.5" max="6" step="0.5" data-reading-bbox="width">
+                </label>
+                <label>Line
+                  <select data-reading-bbox="style">
+                    <option value="solid">Solid</option>
+                    <option value="dashed">Dashed</option>
+                    <option value="dotted">Dotted</option>
+                  </select>
+                </label>
+              </div>
+              <label class="settings-option settings-option-primary" id="crop-pictures-label" title="Show a picture that has a bbox but no image of its own as a crop of the page image; otherwise, as a placeholder">
+                <input type="checkbox" id="crop-pictures" checked>
+                <span>Picture crops</span>
+              </label>
+              <label class="settings-option settings-option-primary" title="Show what is in each picture: open under it in the Flowing layout, placed on the page in the Paged one">
+                <input type="checkbox" id="reading-picture-contents" checked>
+                <span>Picture contents</span>
+              </label>
+              <label class="settings-option settings-option-primary" title="Show a chip on each picture with its label and class, and its description on hover">
+                <input type="checkbox" id="picture-details" checked>
+                <span>Picture details</span>
+              </label>
+              <label class="settings-option settings-option-primary" title="Open a link's target when clicking it; otherwise, a click only selects">
+                <input type="checkbox" id="clickable-links">
+                <span>Link navigation</span>
+              </label>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Per deployment: which features are available and how they start (see the top of viewer.js). -->
+  <script src="config.js"></script>
+  <script src="demo-data.js"></script>
+  <script src="vendor/katex/katex.min.js"></script>
+  <script src="tokenizer.js"></script>
+  <script src="viewer.js"></script>
+</body>
+</html>

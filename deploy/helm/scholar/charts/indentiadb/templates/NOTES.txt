@@ -1,0 +1,15 @@
+IndentiaDB Community runs at http://{{ include "indentiadb.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+
+{{- with first .Values.auth.serviceTokens }}
+
+Try it with the service token `{{ .name }}`:
+
+  kubectl -n {{ $.Release.Namespace }} port-forward svc/{{ include "indentiadb.fullname" $ }} 7001:{{ $.Values.service.port }} &
+  TOKEN="$(kubectl -n {{ $.Release.Namespace }} get secret {{ include "indentiadb.tokenSecret" $ }} -o jsonpath='{.data.{{ .name }}}' | base64 -d)"
+  curl -s http://127.0.0.1:7001/sparql -H "Authorization: Bearer $TOKEN" \
+    -H 'Content-Type: application/sparql-query' --data 'SELECT * WHERE { ?s ?p ?o } LIMIT 10'
+{{- end }}
+{{- if not .Values.persistence.enabled }}
+
+persistence.enabled is false: the data is gone when the pod stops.
+{{- end }}

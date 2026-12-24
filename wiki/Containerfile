@@ -1,0 +1,48 @@
+# =============================================================================
+# The wiki engine of Indentia Scholar: one Rust binary. It runs in its own pod,
+# next to a dedicated IndentiaGraph and decision service (gitops base/scholar).
+#
+#   buildah bud --ignorefile wiki/Containerfile.containerignore -f wiki/Containerfile -t <image> .
+#
+# The build context is the repository root, for the public root certificate in
+# deploy/. Page texts are not in this image: they come from a private bucket.
+# Buildah only. LABEL values stay strictly ASCII (Quay answers HTTP 500 on a
+# manifest with a multi-byte label).
+# =============================================================================
+ARG RUST_IMAGE=docker.io/library/rust:1.95-slim-bookworm
+ARG RUNTIME_IMAGE=docker.io/library/debian:bookworm-slim
+
+FROM ${RUST_IMAGE} AS build
+ENV CARGO_HOME=/usr/local/cargo \
+    CARGO_NET_RETRY=5
+WORKDIR /src
+COPY wiki/Cargo.toml wiki/Cargo.lock ./
+COPY wiki/ontologie ./ontologie
+COPY wiki/src ./src
+# Only the engine: the test login (scholar-wiki-proeflogin) never gets into an image.
+RUN cargo build --release --locked --bin scholar-wiki && cp target/release/scholar-wiki /scholar-wiki
+
+FROM ${RUNTIME_IMAGE}
+ARG DEBIAN_MIRROR=http://deb.debian.org/debian
+ARG DEBIAN_SECURITY_MIRROR=http://deb.debian.org/debian-security
+# CI passes the pipeline id, so security updates never come from a build cache.
+ARG APT_REFRESH=local
+LABEL org.opencontainers.image.title="Indentia Scholar wiki" \
+      org.opencontainers.image.description="Wiki engine: a literal quote under every sentence and approval by a second person, stored in IndentiaGraph" \
+      org.opencontainers.image.vendor="Indentia"
+RUN echo "apt refresh: ${APT_REFRESH}" \
+    && printf 'deb %s bookworm main\ndeb %s bookworm-security main\n' "${DEBIAN_MIRROR}" "${DEBIAN_SECURITY_MIRROR}" > /etc/apt/sources.list \
+    && rm -f /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates \
+    && update-ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /scholar-wiki /usr/local/bin/scholar-wiki
+ENV WIKI_ADRES=0.0.0.0:7499
+# The binary must load with only what is in this image.
+RUN scholar-wiki | grep -q "scholar-wiki serve"
+USER 1001:0
+EXPOSE 7499
+ENTRYPOINT ["scholar-wiki"]
+CMD ["serve"]

@@ -1,0 +1,1 @@
+{"model": "BAAI/bge-m3", "dims": 1024, "aantal": 0, "rapporten": 0, "tekst": {"naam": "passages-b044074c7902.json.gz", "bytes": 3409248, "sha256": "b044074c79022a59a881c95de04677ee304bb0398fd596080c01daa49fd3dbed"}, "vectoren": {"naam": "vectoren-efd82cda4131.i8", "bytes": 11866112, "sha256": "efd82cda4131dadc0972c8e3b3628baac211f4b850fbfb737684c695143d1294"}}

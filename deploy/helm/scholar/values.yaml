@@ -1,0 +1,382 @@
+# Indentia Scholar, standalone. Explanation in Dutch: docs/standalone.md.
+#
+# Required: publicUrl, global.tenant, global.oidc.issuer, global.oidc.jwksUrl and
+# a Secret with the client secret (auth.existingSecret).
+
+global:
+  # Registry for every image, for an air-gapped cluster. Empty: the registry that
+  # is named with each image below.
+  imageRegistry: ""
+  imagePullSecrets: []
+  # A private certificate authority: ConfigMap with the key `ca.crt`. Holds for the
+  # provider, the language model and the document store.
+  caConfigMap: ""
+  # Short name of the organisation: a-z, 0-9 and "-". It becomes part of the
+  # address of everything users add, so it cannot change later.
+  tenant: ""
+  # The OpenID Connect provider for people. Scholar, the wiki and the wiki
+  # database each check the token themselves.
+  oidc:
+    # Exactly the `iss` in the tokens.
+    issuer: ""
+    # Where the pods fetch the public keys. May be an address inside the cluster.
+    jwksUrl: ""
+    # Must be in the `aud` of the access token.
+    audience: "urn:indentia:api:scholar-wiki"
+
+# The address in the browser, without a slash at the end.
+publicUrl: ""
+# true: reading, searching and asking need no account. The wiki, assessments and
+# own propositions always do.
+publicRead: false
+# Questions to the assistant by visitors without an account, together per day.
+visitorQuestionsPerDay: 600
+
+# ---- Sign-in -------------------------------------------------------------------
+auth:
+  # oidc:    oauth2-proxy in the pod signs users in. Scholar listens on loopback.
+  # gateway: your own gateway does it and sets the headers from server/auth.ts. It
+  #          must strip those headers from the client, and networkPolicy.ingressFrom
+  #          must let in nothing but that gateway.
+  mode: oidc
+  clientId: scholar
+  # Secret with the key `client-secret`.
+  existingSecret: ""
+  scope: "openid profile email"
+  # Empty: from the discovery document of the issuer. Set all of them when the pods
+  # reach the provider at another address than the browser does.
+  loginUrl: ""
+  tokenUrl: ""
+  # Ends the session at the provider as well. {id_token} is filled in.
+  logoutUrl: ""
+  emailClaim: email
+  # Shown next to what someone writes in the wiki.
+  nameClaim: preferred_username
+  allowUnverifiedEmail: false
+  # Renew the token before it expires: shorter than the lifetime of an access token.
+  refresh: 4m
+  sessionLifetime: 12h
+  # false only for http://localhost.
+  cookieSecure: true
+  image:
+    registry: quay.io
+    # Older versions read the fixed header values as base64 and do not fit this chart.
+    repository: oauth2-proxy/oauth2-proxy
+    tag: v7.15.2
+    digest: ""
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+# ---- Scholar -------------------------------------------------------------------
+image:
+  registry: ghcr.io
+  repository: indentiaplatform/scholar-frontend
+  tag: "0.1.0"
+  digest: ""
+  pullPolicy: IfNotPresent
+resources:
+  requests: {cpu: 25m, memory: 256Mi}
+  limits: {memory: 1Gi}
+# Conversations, libraries, own propositions and assessments.
+persistence:
+  size: 2Gi
+  storageClass: ""
+  # A claim of your own instead.
+  existingClaim: ""
+extraEnv: []
+
+# The language model behind the assistant, translations, summaries and the first
+# reading of wiki proposals: any endpoint with the OpenAI API, such as AgentGateway,
+# LiteLLM or vLLM. Without it Scholar works, and those functions say that they are off.
+llm:
+  # Including the version, such as http://litellm.ai.svc:4000/v1.
+  url: ""
+  # Model names as the endpoint knows them, in order of preference, comma separated.
+  # The assistant needs a model with tool (function) calling.
+  models: ""
+  # Turns a question into a vector, to search by meaning. Must be the model the
+  # corpus was embedded with: bge-m3, 1024 dimensions. Without it: search on words.
+  embeddingModel: ""
+  # Reorders what was found, at <url>/rerank. Without it: no reordering.
+  rerankModel: ""
+  # Secret with the key `api-key`. Empty: an endpoint without a key.
+  existingSecret: ""
+  # Extra fields for every chat request, as JSON. Empty: {"reasoning":{"enabled":false}},
+  # which is left out again when the endpoint refuses it. For Qwen on vLLM for
+  # instance: {"chat_template_kwargs":{"enable_thinking":false}}
+  extraBody: ""
+  # true: the texts in the app say that text goes to the model of the organisation
+  # itself. false: that it goes through Indentia to a model in the cloud.
+  own: true
+# Lexicon, for "Uitlezen". Empty: that page says it is off.
+lexiconUrl: ""
+
+# The original documents, for reading them inside Scholar. One of the two.
+documents:
+  s3:
+    url: ""
+    bucket: scholar-documenten
+    region: garage
+    # Secret with the keys ACCESS_KEY and SECRET_KEY.
+    existingSecret: ""
+  existingClaim: ""
+
+# ---- Documents from a message bus ----------------------------------------------
+# Off by default. A second container in the Scholar pod reads one or more Pulsar
+# topics with documents in the shape of `silver-ready`; docs/ingest.md (Dutch)
+# describes the fields. Only what everyone may read comes in.
+ingest:
+  enabled: false
+  image:
+    registry: ghcr.io
+    repository: indentiaplatform/scholar-ingest
+    tag: "0.1.0"
+    digest: ""
+    pullPolicy: IfNotPresent
+  # Shown where the institute stands for other publications. At most 24 characters.
+  name: ""
+  pulsar:
+    # pulsar://host:6650, or pulsar+ssl://host:6651. The certificate is checked
+    # against global.caConfigMap, or against the public authorities without it.
+    url: ""
+    # Full names, such as persistent://tenant/namespace/silver-ready. List the topics
+    # with changes as well: partial-updates (access rights, metadata) and, where the
+    # pipeline has it, silver-metadata-refresh-ready. Without them a document that was
+    # closed later stays readable in Scholar. See docs/ingest.md.
+    topics: []
+    # The bus keeps every message until this subscription has read it. Remove the
+    # subscription there when you stop using the ingest.
+    subscription: scholar
+    # Secret with the key `token`. Read again for every connection.
+    existingTokenSecret: ""
+    # Or a client certificate: Secret with tls.crt and tls.key.
+    existingTlsSecret: ""
+  # everyone: only documents with one of the marks below. all: every document,
+  # whatever its rights. Only when everyone who opens Scholar may see everything;
+  # cannot be combined with publicRead.
+  rights: everyone
+  everyoneMarks: ["rid:513"]
+  # Which fields of raw_metadata hold what, such as {auteurs: [Authors]}. Keys:
+  # auteurs, datum, samenvatting, soort, nummer, uitgever, licentie, trefwoorden.
+  fields: {}
+  # Scholar keeps these texts in memory. Raise resources.limits.memory with it.
+  maxDocuments: 2000
+  # A message that opens a document has no text. Scholar can keep up to this many
+  # closed documents on its volume, where nobody can find or read them, and show them
+  # at once when they are opened. 0 keeps none: a document that is opened then waits
+  # for its next full message.
+  keepClosed: 0
+  # Where the texts are that were too large for a message. Without it Scholar
+  # refuses those documents.
+  s3:
+    url: ""
+    bucket: silver
+    region: us-east-1
+    # Secret with the keys ACCESS_KEY and SECRET_KEY.
+    existingSecret: ""
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 512Mi}
+
+# ---- Supply: a collection of reports onto the bus ------------------------------
+# Off by default. A web app with a collection of reports in its image. You choose
+# one report, a selection or everything; Docling converts them inside the pod, and
+# each one goes onto a Pulsar topic as `silver-ready`. docs/aanvoer.md (Dutch).
+aanvoer:
+  enabled: false
+  image:
+    registry: ghcr.io
+    # scholar-aanvoer holds the app and Docling. scholar-aanvoer-compleet holds the
+    # reports as well; with the first one, set dataset.existingClaim.
+    repository: indentiaplatform/scholar-aanvoer
+    tag: "0.1.0"
+    digest: ""
+    pullPolicy: IfNotPresent
+  # The address in the browser. Users sign in there with the client from `auth`, so
+  # that client needs <url>/oauth2/callback as a redirect URI too. Empty: the app has
+  # no Service and no sign-in, and is reached with `kubectl port-forward` only.
+  url: ""
+  # Only accounts with this role, in the claim `roles` of the token.
+  role: "scholar:aanvoer"
+  dataset:
+    # A claim with catalogus.json.gz and pdf/, instead of the reports in the image.
+    existingClaim: ""
+  pulsar:
+    # Empty: ingest.pulsar.url.
+    url: ""
+    # Full name, such as persistent://tenant/namespace/silver-ready. Any name will do.
+    # Empty: the first of ingest.pulsar.topics, so that Scholar reads what is sent.
+    topic: ""
+    # Secret with the key `token`, which may produce on the topic.
+    existingTokenSecret: ""
+    # Or a client certificate: Secret with tls.crt and tls.key.
+    existingTlsSecret: ""
+  # The access rights each message carries. ingest.everyoneMarks has to know them.
+  marks: ["rid:513"]
+  # Puts <!-- pagina N --> before the text of each page, so that Scholar can say on
+  # which page something stands.
+  pageMarkers: true
+  # Documents at the same time. Each one takes its own Docling, about 2 GiB of memory
+  # and `threads` processors. Raise resources with it.
+  converters: 1
+  threads: 4
+  # The work list and the texts. After a restart the app goes on where it was.
+  persistence:
+    size: 5Gi
+    storageClass: ""
+    existingClaim: ""
+  service:
+    type: ClusterIP
+    port: 80
+    annotations: {}
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    tlsSecret: ""
+  resources:
+    requests: {cpu: 500m, memory: 2Gi}
+    limits: {memory: 6Gi}
+
+# ---- Wiki ----------------------------------------------------------------------
+wiki:
+  enabled: true
+  image:
+    registry: ghcr.io
+    repository: indentiaplatform/scholar-wiki
+    tag: "0.1.0"
+    digest: ""
+  # The text of every page, in which the engine looks up each quote. Without it
+  # nobody can add a sentence. It comes from documents.s3 (object
+  # wiki-bronnen.json) or from a claim of your own that holds `file`.
+  pageTexts:
+    existingClaim: ""
+    file: bronnen.json
+  # Everyone with an account reads. Proposing needs the role wiki:redacteur,
+  # approving wiki:beoordelaar, in the claim `roles` of the token.
+  everyoneReads: true
+  # Model for proposals. Empty: the last of llm.models.
+  model: ""
+  # A Secret of your own with app-sleutel, sleutel.pem and apps.json, next to a
+  # ConfigMap <release>-wiki-jwks with jwks.json; docs/standalone.md says how to
+  # make them. Needed when something else than `helm install` renders the chart,
+  # such as Argo CD.
+  existingKeySecret: ""
+  resources:
+    requests: {cpu: 25m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  # Policy engine and the service that signs its decisions, in the same pod.
+  opa:
+    image:
+      registry: docker.io
+      repository: openpolicyagent/opa
+      tag: 0.72.0-static
+      digest: ""
+  decision:
+    image:
+      registry: ghcr.io
+      repository: indentiaplatform/sparql-proxy
+      tag: "0.1.0"
+      digest: ""
+  sidecarResources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+# ---- Access from outside -------------------------------------------------------
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tlsSecret: ""
+networkPolicy:
+  enabled: true
+  # NetworkPolicy peers that may reach Scholar. Empty: everything in the cluster,
+  # because the place of the ingress controller differs per cluster.
+  ingressFrom: []
+
+# The image runs as UID 1001. OpenShift assigns its own; the chart leaves the group
+# out there.
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 1001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+# ---- The two databases (IndentiaDB Community) ----------------------------------
+# Search, propositions and SPARQL. Scholar fills it again at every start; the
+# volume only keeps it available when the database restarts on its own.
+graphdb:
+  auth:
+    defaultPermission: none
+    serviceTokens:
+      - {name: admin, subject: scholar-admin, roles: [admin], tenant: "{{ .Values.global.tenant }}"}
+      - {name: lezer, subject: scholar-lezer, roles: [reader], tenant: "{{ .Values.global.tenant }}"}
+  server:
+    # One PUT replaces the whole corpus.
+    maxResults: 1000000
+    maxResultsPerSubject:
+      scholar-lezer: 20000
+  persistence:
+    size: 5Gi
+  networkPolicy:
+    enabled: true
+    from:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: scholar
+            app.kubernetes.io/instance: "{{ .Release.Name }}"
+  resources:
+    requests: {cpu: 50m, memory: 512Mi}
+    limits: {memory: 2Gi}
+
+# The wiki itself: articles, versions and who approved what. This volume is the
+# original. Back it up.
+wikidb:
+  auth:
+    # Everyone with a valid token reads; the engine decides who gets that far.
+    defaultPermission: read
+    peopleMayWrite: true
+    serviceTokens:
+      - {name: beheer, subject: wiki-beheer, roles: [admin], tenant: "{{ .Values.global.tenant }}"}
+      - {name: dienst, subject: wiki-dienst, roles: [writer], tenant: "{{ .Values.global.tenant }}"}
+    oidc:
+      enabled: true
+      issuer: "{{ .Values.global.oidc.issuer }}"
+      jwksUrl: "{{ .Values.global.oidc.jwksUrl }}"
+      clientId: "{{ .Values.global.oidc.audience }}"
+      # Plain http for the key list only, and only on a host that ends in .svc.
+      allowInsecureClusterHttp: true
+      caConfigMap: "{{ .Values.global.caConfigMap }}"
+      roleMapping:
+        "wiki:redacteur": writer
+        "wiki:beoordelaar": writer
+    # A quote comes in only after the literal check of the engine.
+    exclusiveWriters:
+      - graphs: ["https://id.indentia.ai/sources/{{ .Values.global.tenant }}/kennisbank-bronnen/*"]
+        subjects: [wiki-dienst]
+  policyProof:
+    enabled: true
+    issuer: "https://authz.indentia.ai/scholar-wiki"
+    kid: scholar-wiki
+    jwksConfigMap: "{{ .Release.Name }}-wiki-jwks"
+  server:
+    maxResults: 200000
+  persistence:
+    size: 10Gi
+  networkPolicy:
+    enabled: true
+    from:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: scholar-wiki
+            app.kubernetes.io/instance: "{{ .Release.Name }}"
+  resources:
+    requests: {cpu: 50m, memory: 512Mi}
+    limits: {memory: 2Gi}

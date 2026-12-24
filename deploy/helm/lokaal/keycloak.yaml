@@ -1,0 +1,165 @@
+# Alleen voor de proef op uw eigen machine: Keycloak in ontwikkelstand, over http.
+# De wachtwoorden en het clientgeheim komen uit de Secret scholar-proef, die
+# start.sh aanmaakt. Hier staat er geen een.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+data:
+  # ${...} vult Keycloak bij het inlezen in uit zijn omgeving.
+  scholar-realm.json: |
+    {
+      "realm": "scholar",
+      "displayName": "Indentia Scholar (proef)",
+      "enabled": true,
+      "sslRequired": "none",
+      "internationalizationEnabled": true,
+      "supportedLocales": ["nl", "en"],
+      "defaultLocale": "nl",
+      "accessTokenLifespan": 300,
+      "ssoSessionIdleTimeout": 43200,
+      "roles": {"realm": [
+        {"name": "wiki:redacteur", "description": "Mag voorstellen doen"},
+        {"name": "wiki:beoordelaar", "description": "Mag voorstellen van een ander goedkeuren"},
+        {"name": "scholar:aanvoer", "description": "Mag rapporten op de bus zetten (aanvoer.sh)"}
+      ]},
+      "clients": [{
+        "clientId": "scholar",
+        "name": "Scholar",
+        "enabled": true,
+        "protocol": "openid-connect",
+        "publicClient": false,
+        "clientAuthenticatorType": "client-secret",
+        "secret": "${SCHOLAR_CLIENT_SECRET}",
+        "standardFlowEnabled": true,
+        "implicitFlowEnabled": false,
+        "directAccessGrantsEnabled": false,
+        "serviceAccountsEnabled": false,
+        "redirectUris": ["http://localhost:8480/oauth2/callback", "http://localhost:8483/oauth2/callback"],
+        "webOrigins": [],
+        "attributes": {"pkce.code.challenge.method": "S256"},
+        "protocolMappers": [
+          {"name": "rollen", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-realm-role-mapper",
+           "config": {"claim.name": "roles", "jsonType.label": "String", "multivalued": "true", "access.token.claim": "true", "id.token.claim": "false"}},
+          {"name": "tenant", "protocol": "openid-connect", "protocolMapper": "oidc-hardcoded-claim-mapper",
+           "config": {"claim.name": "urn:indentia:tenant", "claim.value": "lokaal", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false"}},
+          {"name": "publiek", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+           "config": {"included.custom.audience": "urn:indentia:api:scholar-wiki", "access.token.claim": "true", "id.token.claim": "false"}}
+        ]
+      }, {
+        "clientId": "pulsarconsole",
+        "name": "Pulsar Console (alleen met pulsar.sh)",
+        "enabled": true,
+        "protocol": "openid-connect",
+        "publicClient": true,
+        "standardFlowEnabled": true,
+        "implicitFlowEnabled": false,
+        "directAccessGrantsEnabled": false,
+        "serviceAccountsEnabled": false,
+        "redirectUris": ["http://localhost:8482/login"],
+        "webOrigins": [],
+        "attributes": {"pkce.code.challenge.method": "S256"}
+      }],
+      "users": [
+        {"id": "6f0c1c52-3a55-4f8e-9d0b-6b8a5a1f0001", "username": "redacteur", "enabled": true, "emailVerified": true,
+         "email": "redacteur@voorbeeld.invalid", "firstName": "Robin", "lastName": "Redacteur",
+         "credentials": [{"type": "password", "value": "${WACHTWOORD_REDACTEUR}", "temporary": false}],
+         "realmRoles": ["wiki:redacteur", "scholar:aanvoer"]},
+        {"id": "6f0c1c52-3a55-4f8e-9d0b-6b8a5a1f0002", "username": "beoordelaar", "enabled": true, "emailVerified": true,
+         "email": "beoordelaar@voorbeeld.invalid", "firstName": "Bo", "lastName": "Beoordelaar",
+         "credentials": [{"type": "password", "value": "${WACHTWOORD_BEOORDELAAR}", "temporary": false}],
+         "realmRoles": ["wiki:beoordelaar"]},
+        {"id": "6f0c1c52-3a55-4f8e-9d0b-6b8a5a1f0003", "username": "lezer", "enabled": true, "emailVerified": true,
+         "email": "lezer@voorbeeld.invalid", "firstName": "Lou", "lastName": "Lezer",
+         "credentials": [{"type": "password", "value": "${WACHTWOORD_LEZER}", "temporary": false}],
+         "realmRoles": []}
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels: {app.kubernetes.io/name: keycloak}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: keycloak}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: keycloak}
+      # Keycloak leest de realm alleen bij de start. start.sh vult hier de som van dit bestand in.
+      annotations: {realm: "SOM"}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.0
+          args: ["start-dev", "--import-realm"]
+          env:
+            # Zo heet de uitgever in de tokens: het adres dat de browser ziet. De pods
+            # halen de sleutels en tokens op via de Service.
+            - {name: KC_HOSTNAME, value: "http://localhost:8481"}
+            - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
+            - {name: KC_HEALTH_ENABLED, value: "true"}
+            - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: beheer}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: scholar-proef, key: beheer}}
+            - name: SCHOLAR_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: scholar-proef, key: client-secret}}
+            - name: WACHTWOORD_REDACTEUR
+              valueFrom: {secretKeyRef: {name: scholar-proef, key: redacteur}}
+            - name: WACHTWOORD_BEOORDELAAR
+              valueFrom: {secretKeyRef: {name: scholar-proef, key: beoordelaar}}
+            - name: WACHTWOORD_LEZER
+              valueFrom: {secretKeyRef: {name: scholar-proef, key: lezer}}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: gezond, containerPort: 9000}
+          startupProbe:
+            httpGet: {path: /health/ready, port: gezond}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: {path: /health/ready, port: gezond}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+      volumes:
+        - name: realm
+          configMap: {name: keycloak-realm}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels: {app.kubernetes.io/name: keycloak}
+spec:
+  selector: {app.kubernetes.io/name: keycloak}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+# Docker Desktop zet een LoadBalancer op localhost.
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-buiten
+  labels: {app.kubernetes.io/name: keycloak}
+spec:
+  type: LoadBalancer
+  selector: {app.kubernetes.io/name: keycloak}
+  ports:
+    - {name: http, port: 8481, targetPort: http}

@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "indentiadb.fullname" . }}-config
+  labels:
+    {{- include "indentiadb.labels" . | nindent 4 }}
+data:
+  indentiagraph.toml: |
+    {{- tpl (include "indentiadb.serverToml" .) . | nindent 4 }}
+  # No secrets here: the tokens are files of the Secret {{ include "indentiadb.tokenSecret" . }}.
+  security.toml: |
+    {{- tpl (include "indentiadb.securityToml" .) . | nindent 4 }}

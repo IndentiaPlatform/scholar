@@ -1,0 +1,10 @@
+apiVersion: v2
+appVersion: 0.0.0
+description: IndentiaDB Community Edition, a single-node RDF 1.2 database
+home: https://github.com/IndentiaPlatform/indentiadb
+kubeVersion: '>=1.27.0-0'
+maintainers:
+- name: Indentia Platform
+name: indentiadb
+type: application
+version: 0.1.0

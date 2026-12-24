@@ -1,0 +1,10 @@
+# Leest de topics van de Pulsar uit pulsar.yaml. start.sh neemt dit bestand mee zodra die Pulsar er is.
+ingest:
+  enabled: true
+  image: {registry: ghcr.io, repository: indentiaplatform/scholar-ingest, tag: "0.1.0"}
+  name: Pipeline
+  pulsar:
+    url: pulsar://pulsar:6650
+    topics: ["persistent://public/default/silver-ready", "persistent://public/default/partial-updates"]
+  # Voor de proef: een document dat dichtgaat, is er meteen weer als het opengaat.
+  keepClosed: 500

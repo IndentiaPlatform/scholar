@@ -1,0 +1,173 @@
+# IndentiaDB Community Edition. One node: there is no Raft and no replication, so
+# the chart has no replica count. README.md has examples.
+#
+# Every text under auth, policyProof, server and networkPolicy may hold a template.
+# A parent chart can so pass its own settings on, for example
+# `issuer: "{{ .Values.global.oidc.issuer }}"`.
+
+# As a dependency: a registry and pull secrets that hold for every chart.
+#  global:
+#    imageRegistry: registry.example.internal
+#    imagePullSecrets: [{name: my-pull-secret}]
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  # Your own registry on an air-gapped cluster. Empty: `repository` is the full name.
+  registry: ghcr.io
+  repository: indentiaplatform/indentiadb
+  # Empty: the appVersion of the chart.
+  tag: ""
+  # sha256:... wins over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# ---- Who may do what ---------------------------------------------------------
+# Access is by role, for the whole database. Rights per graph and per triple, and
+# tenant isolation, are Enterprise: the Community server refuses those settings.
+auth:
+  # Rights of someone with a valid token but without a mapped role: none | read.
+  defaultPermission: none
+  # Role name to permission: read | write | admin.
+  roles:
+    reader: read
+    writer: write
+    admin: admin
+  # May people (OIDC) with a write role write as well, or only service tokens?
+  peopleMayWrite: false
+
+  # Workload identities. The chart generates one token per entry in the Secret
+  # <fullname>-tokens, under the key `name`, and keeps it on every upgrade.
+  # Clients send it as `Authorization: Bearer igsvc_...`.
+  serviceTokens:
+    - name: admin
+      subject: indentiadb-admin
+      roles: [admin]
+      tenant: default
+  # A Secret of your own with one key per entry above. Needed when something else
+  # than `helm install` renders the chart (Argo CD, `helm template`): Helm cannot
+  # look up the existing Secret there and would make new tokens every time.
+  existingTokenSecret: ""
+
+  # People, with a token of an OpenID Connect provider.
+  oidc:
+    enabled: false
+    # Exactly the `iss` of the tokens. HTTPS, unless allowInsecureClusterHttp.
+    issuer: ""
+    # Empty: found through the discovery document of the issuer.
+    jwksUrl: ""
+    clientId: ""
+    # Empty: the client id.
+    audience: ""
+    tenantClaim: "urn:indentia:tenant"
+    rolesClaim: roles
+    # Role in the token to a role name above. Other roles fall away.
+    roleMapping: {}
+    # Plain http, only for a host that ends in .svc.
+    allowInsecureClusterHttp: false
+    # ConfigMap with the key `ca.crt`, when a private authority signed the
+    # certificate of the provider. The public authorities stay trusted.
+    caConfigMap: ""
+
+  # Graphs that only these subjects write, whatever role others have. A trailing
+  # * matches a prefix.
+  exclusiveWriters: []
+  #  - graphs: ["https://example.org/sources/*"]
+  #    subjects: ["importer"]
+
+  audit: true
+
+# ---- Governed commits --------------------------------------------------------
+# A governed commit needs a decision signed by a policy service (Ed25519). Without
+# this block the server refuses governed commits. Set one of the two key sources.
+policyProof:
+  enabled: false
+  issuer: ""
+  audience: "indentiagraph:governed-commit"
+  kid: ""
+  # ConfigMap with the public keys under the key `jwks.json`.
+  jwksConfigMap: ""
+  # Or a URL. The server reads it once, at start, and stops when it is away.
+  jwksUrl: ""
+
+# ---- Server ------------------------------------------------------------------
+server:
+  maxConnections: 64
+  requestTimeoutSecs: 60
+  # Rows per answer. It also bounds the rows one PUT may replace.
+  maxResults: 100000
+  # Lower or higher per subject: {my-reader: 20000}
+  maxResultsPerSubject: {}
+  logLevel: info
+  logFormat: json
+  fullTextSearch: false
+  metrics: false
+# TOML that is added to the end of indentiagraph.toml.
+extraConfig: ""
+extraEnv: []
+
+# ---- Storage -----------------------------------------------------------------
+persistence:
+  # false: an emptyDir, for data that something else can rebuild.
+  enabled: true
+  size: 20Gi
+  # Empty: the default StorageClass of the cluster.
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  # Only for persistence.enabled=false.
+  emptyDirSizeLimit: ""
+  # Keep the volume after `helm uninstall` (retain) or remove it (delete).
+  whenDeleted: Retain
+
+# ---- Pod ---------------------------------------------------------------------
+service:
+  type: ClusterIP
+  port: 7001
+  annotations: {}
+
+# Which pods may reach the database. `from` holds NetworkPolicy peers; an empty
+# list lets nothing in.
+networkPolicy:
+  enabled: false
+  from: []
+  #  - podSelector:
+  #      matchLabels:
+  #        app.kubernetes.io/name: my-app
+  # Leave empty to keep outgoing traffic free. A list closes it: DNS and these
+  # rules remain. The database only calls out for OIDC keys and policyProof.jwksUrl.
+  egress: []
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 2Gi
+
+# On SIGTERM the server writes a checkpoint, so the next start is short. Raise it
+# for a large database.
+terminationGracePeriodSeconds: 60
+
+startupProbe:
+  # The port opens after the write-ahead log has been replayed: 30 minutes.
+  periodSeconds: 10
+  failureThreshold: 180
+
+podAnnotations: {}
+podLabels: {}
+# The image runs as UID 1001. OpenShift assigns its own UID and group; the chart
+# leaves fsGroup out when the cluster has the OpenShift security API.
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 1001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+# Empty on purpose: where the pod runs is a decision of the cluster operator.
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""

@@ -1,0 +1,23 @@
+# Build context of the image: only what the Containerfile copies.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!vendor
+!assistent
+assistent/*
+!assistent/package.json
+!src
+!shared
+!aanvoer
+aanvoer/*
+!aanvoer/*.py
+!aanvoer/requirements.txt
+!aanvoer/modellen.txt
+!aanvoer/catalogus.json.gz
+!aanvoer/vite.config.ts
+!aanvoer/web
+!aanvoer/tests
+aanvoer/tests/*
+!aanvoer/tests/rooktest.py
+**/__pycache__

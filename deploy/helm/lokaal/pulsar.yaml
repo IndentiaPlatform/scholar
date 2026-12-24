@@ -1,0 +1,86 @@
+# Alleen voor de proef op uw eigen machine: een Pulsar waar stub.sh documenten op zet, en Pulsar Console om erin te kijken.
+# Niemand hoeft zich bij deze Pulsar aan te melden; alleen pods in deze namespace komen erbij.
+# De geheimen van Pulsar Console staan in de Secret scholar-pulsar, die pulsar.sh aanmaakt.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pulsar
+  labels: {app.kubernetes.io/name: pulsar}
+spec:
+  selector: {app.kubernetes.io/name: pulsar}
+  # De broker opent bij de start een verbinding met zijn eigen adres, dus voor hij gereed is.
+  publishNotReadyAddresses: true
+  ports:
+    - {name: pulsar, port: 6650, targetPort: pulsar}
+    - {name: beheer, port: 8080, targetPort: beheer}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pulsar
+  labels: {app.kubernetes.io/name: pulsar}
+spec:
+  replicas: 1
+  serviceName: pulsar
+  selector:
+    matchLabels: {app.kubernetes.io/name: pulsar}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: pulsar}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10000
+        fsGroup: 10000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: pulsar
+          image: docker.io/apachepulsar/pulsar:3.3.4
+          command: [sh, -c]
+          # Het adres is de naam van de Service: dat blijft gelijk als de pod een ander IP-adres krijgt.
+          args: ["bin/apply-config-from-env.py conf/standalone.conf && exec bin/pulsar standalone --advertised-address pulsar --no-functions-worker --no-stream-storage"]
+          env:
+            # De bookie heet naar de pod (pulsar-0) en niet naar zijn IP-adres. Anders vindt de broker na een herstart zijn eigen gegevens niet terug.
+            - {name: PULSAR_PREFIX_useHostNameAsBookieID, value: "true"}
+            - {name: PULSAR_MEM, value: "-Xms256m -Xmx512m -XX:MaxDirectMemorySize=512m"}
+            # Ook wat Scholar al las blijft drie dagen staan. Zo ziet u het in Pulsar Console, en kan een nieuw abonnement opnieuw beginnen.
+            - {name: defaultRetentionTimeInMinutes, value: "4320"}
+            - {name: defaultRetentionSizeInMB, value: "512"}
+          ports:
+            - {name: pulsar, containerPort: 6650}
+            - {name: beheer, containerPort: 8080}
+          startupProbe:
+            httpGet: {path: /admin/v2/brokers/health, port: beheer}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: {path: /admin/v2/brokers/health, port: beheer}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 768Mi}
+            limits: {memory: 1536Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /pulsar/data}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 5Gi}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pulsar
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: pulsar}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {}}]

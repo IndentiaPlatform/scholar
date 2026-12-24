@@ -1,0 +1,8 @@
+# De assistent heeft eigen pakketten (de pi-SDK); de rest van de server draait zonder.
+packages:
+  - assistent
+# Nodig voor `pnpm deploy` in de Containerfile: dat neemt dan alleen de pakketten van de assistent mee.
+injectWorkspacePackages: true
+# CVE-2026-102990 in 5.3.1. Komt via pi-ai > proxy-agent > get-uri; Scholar gebruikt geen FTP.
+overrides:
+  basic-ftp: 6.2.1

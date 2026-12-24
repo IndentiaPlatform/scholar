@@ -1,0 +1,21 @@
+apiVersion: v2
+name: scholar
+description: Indentia Scholar on its own, with IndentiaDB Community Edition and its own sign-in
+type: application
+version: 0.1.0
+kubeVersion: ">=1.29.0-0"
+maintainers:
+  - name: Indentia
+dependencies:
+  # Both databases are the IndentiaDB chart of indentia/indentiagraph
+  # (deploy/community/helm/indentiadb). The package is in charts/, so an install
+  # needs no chart repository.
+  - name: indentiadb
+    alias: graphdb
+    version: 0.1.0
+    repository: ""
+  - name: indentiadb
+    alias: wikidb
+    version: 0.1.0
+    repository: ""
+    condition: wiki.enabled

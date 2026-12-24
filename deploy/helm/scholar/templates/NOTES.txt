@@ -1,0 +1,40 @@
+Scholar comes up at {{ .Values.publicUrl }}
+
+  kubectl --namespace {{ .Release.Namespace }} get pods --selector app.kubernetes.io/instance={{ .Release.Name }}
+
+Search works as soon as the pod is ready. The graph is filled after that; the page
+"SPARQL" says when it is done.
+{{- if not .Values.ingress.enabled }}
+{{- if eq .Values.service.type "ClusterIP" }}
+
+There is no ingress. From your own machine:
+  kubectl --namespace {{ .Release.Namespace }} port-forward service/{{ .Release.Name }} 8480:{{ .Values.service.port }}
+{{- end }}
+{{- end }}
+{{- if .Values.wiki.enabled }}
+
+The wiki database is the original. Back up the volume data-{{ include "indentiadb.fullname" .Subcharts.wikidb }}-0.
+{{- if not (or .Values.wiki.pageTexts.existingClaim .Values.documents.s3.url) }}
+There are no page texts (wiki.pageTexts), so nobody can add a sentence to the wiki.
+{{- end }}
+{{- end }}
+{{- if .Values.ingest.enabled }}
+
+Documents from {{ join ", " (compact .Values.ingest.pulsar.topics) }} come in through the subscription
+"{{ .Values.ingest.pulsar.subscription }}". The page "Herkomst" shows how many, and why others were refused.
+{{- if eq (len (compact .Values.ingest.pulsar.topics)) 1 }}
+Do changes in access rights or metadata come through another topic, such as partial-updates? Add it to
+ingest.pulsar.topics, or a document that is closed later stays readable here.
+{{- end }}
+{{- end }}
+{{- if .Values.aanvoer.enabled }}
+
+{{- if .Values.aanvoer.url }}
+
+The supply app is at {{ .Values.aanvoer.url }}, for accounts with the role {{ .Values.aanvoer.role }}.
+{{- else }}
+
+The supply app has no address of its own. From your own machine:
+  kubectl --namespace {{ .Release.Namespace }} port-forward deployment/{{ .Release.Name }}-aanvoer 8483:3000
+{{- end }}
+{{- end }}

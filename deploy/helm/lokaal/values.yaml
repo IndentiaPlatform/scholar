@@ -1,0 +1,38 @@
+# Zelfstandige Scholar in Kubernetes van Docker Desktop. start.sh gebruikt dit bestand.
+publicUrl: http://localhost:8480
+publicRead: true
+
+global:
+  tenant: lokaal
+  oidc:
+    issuer: http://localhost:8481/realms/scholar
+    jwksUrl: http://keycloak.scholar.svc:8080/realms/scholar/protocol/openid-connect/certs
+
+auth:
+  existingSecret: scholar-proef
+  # De browser gaat naar localhost, de pod naar de Service.
+  loginUrl: http://localhost:8481/realms/scholar/protocol/openid-connect/auth
+  tokenUrl: http://keycloak.scholar.svc:8080/realms/scholar/protocol/openid-connect/token
+  logoutUrl: "http://keycloak.scholar.svc:8080/realms/scholar/protocol/openid-connect/logout?id_token_hint={id_token}"
+  cookieSecure: false
+
+image: {registry: ghcr.io, repository: indentiaplatform/scholar-frontend, tag: "0.1.0"}
+
+service:
+  type: LoadBalancer
+  port: 8480
+
+wiki:
+  image: {registry: ghcr.io, repository: indentiaplatform/scholar-wiki, tag: "0.1.0"}
+  decision:
+    image: {registry: ghcr.io, repository: indentiaplatform/sparql-proxy, tag: "0.1.0"}
+  pageTexts:
+    existingClaim: scholar-bladzijden
+
+graphdb: &db
+  image: {registry: ghcr.io, repository: indentiaplatform/indentiadb-community, tag: "0.1.0"}
+wikidb:
+  <<: *db
+  extraEnv:
+    # De uitgever is http://localhost. Alleen voor een proef: in het echt is dat https.
+    - {name: IG_ALLOW_INSECURE_LOOPBACK_OIDC_HTTP, value: "true"}

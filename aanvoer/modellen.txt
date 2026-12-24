@@ -1,0 +1,8 @@
+# De modellen die Docling gebruikt: sha256, plaats in het image, plaats op Hugging Face met de vaste revisie.
+# Tekstherkenning (PP-OCRv6) zit in het pakket rapidocr zelf.
+c6e67b6cdf64fa245779d0409bb994aa96e8c1790e15ec07a65843628e232180 docling-project--docling-layout-heron-onnx/config.json docling-project/docling-layout-heron-onnx/resolve/40bde044036bb181c130ddf6c51792187268748f/config.json
+54d086cf0d7d371f7fac36e5d3a0dae31e211298affc816106cc376506799d58 docling-project--docling-layout-heron-onnx/preprocessor_config.json docling-project/docling-layout-heron-onnx/resolve/40bde044036bb181c130ddf6c51792187268748f/preprocessor_config.json
+59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a docling-project--docling-layout-heron-onnx/model.onnx docling-project/docling-layout-heron-onnx/resolve/40bde044036bb181c130ddf6c51792187268748f/model.onnx
+9c34024dc28ff47b75818f415e769809798c29bf9bde6f2ccc63a4acb62396d9 docling-project--docling-models/config.json docling-project/docling-models/resolve/2199320848bb9a8a519d22e4b528185a4f9a6f64/config.json
+984e122ceb8ccf84d84c9d2882f6f2302a44b4f1e577babd6289892c36f3cffd docling-project--docling-models/model_artifacts/tableformer/accurate/tm_config.json docling-project/docling-models/resolve/2199320848bb9a8a519d22e4b528185a4f9a6f64/model_artifacts/tableformer/accurate/tm_config.json
+2a7d6c924b3cd12fb99a09280ca9c33a89c5d60b93253617d2e088c1a40374d9 docling-project--docling-models/model_artifacts/tableformer/accurate/tableformer_accurate.safetensors docling-project/docling-models/resolve/2199320848bb9a8a519d22e4b528185a4f9a6f64/model_artifacts/tableformer/accurate/tableformer_accurate.safetensors

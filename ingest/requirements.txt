@@ -1,0 +1,6 @@
+# Vaste versies met controlegetal, voor amd64 en arm64.
+pulsar-client==3.13.0 \
+    --hash=sha256:03244a8af1886591ee56afb1228b85f8b678f980464a2847ebb9a152d8b5e36a \
+    --hash=sha256:863fd7b8cdc162f3cc0ea7217c37604c66a7bc9bb5cd554566c5d07f89a50e5e
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f

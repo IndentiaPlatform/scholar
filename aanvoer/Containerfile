@@ -1,0 +1,95 @@
+# =============================================================================
+# scholar-aanvoer - web app that converts publications with Docling and puts them on
+# a Pulsar topic. Everything it needs at run time is in the image: Docling, its
+# models and the page. Built from the root of the repository:
+#   buildah bud -f aanvoer/Containerfile --ignorefile aanvoer/Containerfile.containerignore .
+# This image holds no publications. aanvoer/dataset/beeld.py adds them as extra
+# layers; that second image has full reports in it and stays in a private registry.
+# LABEL values stay strictly ASCII: Quay answers HTTP 500 on anything else.
+# =============================================================================
+ARG NODE_IMAGE=docker.io/library/node:24-bookworm-slim
+ARG PYTHON_IMAGE=docker.io/library/python:3.12-slim-bookworm
+
+FROM ${NODE_IMAGE} AS web
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV COREPACK_NPM_REGISTRY=${NPM_REGISTRY} \
+    CI=true
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY vendor ./vendor
+COPY assistent/package.json ./assistent/package.json
+RUN corepack enable && corepack install && pnpm install --frozen-lockfile --filter @indentia/scholar --registry=${NPM_REGISTRY}
+COPY src ./src
+COPY shared ./shared
+COPY aanvoer/web ./aanvoer/web
+COPY aanvoer/vite.config.ts ./aanvoer/vite.config.ts
+RUN pnpm exec vite build --config aanvoer/vite.config.ts
+# Offline guard, as in the Containerfile of Scholar.
+RUN set -eu; \
+    if grep -En "(src|href)=[\"']?(https?:)?//" aanvoer/dist/index.html; then \
+      echo "index.html loads an external resource" >&2; exit 1; fi; \
+    if grep -REno --include='*.css' "(url\(|@import)[^)]{0,3}[\"']?(https?:)?//[^)\"' ]+" aanvoer/dist; then \
+      echo "a stylesheet loads an external resource" >&2; exit 1; fi
+
+FROM ${PYTHON_IMAGE} AS build
+ARG PIP_INDEX_URL=https://pypi.org/simple
+# PyTorch without CUDA is only published on the index of PyTorch itself. The hashes in requirements.txt decide what gets in.
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+ARG MODEL_MIRROR=https://huggingface.co
+RUN update-ca-certificates
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+COPY aanvoer/modellen.py aanvoer/modellen.txt /
+RUN python /modellen.py /modellen.txt /models "${MODEL_MIRROR}"
+COPY aanvoer/requirements.txt /requirements.txt
+RUN pip install --no-cache-dir --disable-pip-version-check --cert "${SSL_CERT_FILE}" \
+      --index-url "${PIP_INDEX_URL}" --extra-index-url "${TORCH_INDEX_URL}" \
+      --only-binary :all: --no-deps --require-hashes --target /lib-aanvoer -r /requirements.txt \
+    && rm -rf /lib-aanvoer/bin /lib-aanvoer/torch/include /lib-aanvoer/torch/test
+
+FROM ${PYTHON_IMAGE}
+ARG DEBIAN_MIRROR=http://deb.debian.org/debian
+ARG DEBIAN_SECURITY_MIRROR=http://deb.debian.org/debian-security
+# CI passes the pipeline id, so security updates never come from a build cache.
+ARG APT_REFRESH=local
+LABEL org.opencontainers.image.title="Indentia Scholar Aanvoer" \
+      org.opencontainers.image.description="Converts publications with Docling and puts them on a Pulsar topic" \
+      org.opencontainers.image.vendor="Indentia"
+# Not every PDF carries its fonts. Without fonts here Docling draws boxes instead of letters and misreads the page.
+# pip is only needed to build.
+RUN echo "apt refresh: ${APT_REFRESH}" \
+    && update-ca-certificates \
+    && printf 'deb %s bookworm main\ndeb %s bookworm-security main\n' "${DEBIAN_MIRROR}" "${DEBIAN_SECURITY_MIRROR}" > /etc/apt/sources.list \
+    && rm -f /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends fonts-dejavu-core fonts-liberation2 \
+    && rm -rf /var/lib/apt/lists/* /usr/local/bin/pip* /usr/local/lib/python3.12/ensurepip /usr/local/lib/python3.12/site-packages/* \
+    && mkdir -p /data /dataset && chgrp 0 /data && chmod g=u /data
+COPY --from=build /models /opt/aanvoer/models
+COPY --from=build /lib-aanvoer /opt/aanvoer/lib
+COPY aanvoer/*.py /opt/aanvoer/
+COPY aanvoer/tests/rooktest.py /opt/aanvoer/tests/rooktest.py
+# Without the image of beeld.py the app fetches each report from its institute on first use.
+# This catalogue has titles and addresses only; the layers of beeld.py replace it.
+COPY aanvoer/catalogus.json.gz /dataset/catalogus.json.gz
+COPY --from=web /app/aanvoer/dist /opt/aanvoer/web
+# One thread for PyTorch: see omzetten.py. Models come from the image and nowhere else.
+ENV PYTHONPATH=/opt/aanvoer/lib \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    OMP_NUM_THREADS=1 \
+    HF_HUB_OFFLINE=1 \
+    DOCLING_ARTIFACTS_PATH=/opt/aanvoer/models \
+    HOME=/tmp \
+    BIND=0.0.0.0 \
+    PORT=3000
+# Docling looks for the OCR models of the rapidocr package next to its own.
+RUN ln -s ../lib/rapidocr/models /opt/aanvoer/models/RapidOcr \
+    && python -c "import sys; sys.path.insert(0, '/opt/aanvoer'); import pulsar, app; pulsar.MessageTooBig; pulsar.Producer.is_connected" \
+    && python /opt/aanvoer/tests/rooktest.py && rm -rf /tmp/*
+USER 1001:0
+WORKDIR /opt/aanvoer
+VOLUME /data
+EXPOSE 3000
+ENTRYPOINT ["python", "/opt/aanvoer/app.py"]
+CMD []

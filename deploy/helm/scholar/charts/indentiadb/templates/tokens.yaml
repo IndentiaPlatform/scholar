@@ -1,0 +1,16 @@
+{{- if not .Values.auth.existingTokenSecret }}
+{{- $name := include "indentiadb.tokenSecret" . }}
+{{- $old := (lookup "v1" "Secret" .Release.Namespace $name).data | default dict }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "indentiadb.labels" . | nindent 4 }}
+type: Opaque
+data:
+  {{- range .Values.auth.serviceTokens }}
+  # 64 characters from a cryptographic source, brought to the format of the server.
+  {{ .name }}: {{ index $old .name | default (printf "igsvc_%s" (randAlphaNum 64 | sha256sum) | b64enc) }}
+  {{- end }}
+{{- end }}

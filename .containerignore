@@ -1,0 +1,23 @@
+# Build context of the Scholar image. tests/ stays in: the image build runs the unit tests.
+.git
+.gitignore
+.gitleaks.toml
+data
+node_modules
+dist
+.vite
+pipeline
+docs
+**/*.log
+report.xml
+.env
+.env.*
+*.pem
+*.key
+**/__pycache__
+**/.DS_Store
+.claude
+wiki
+ingest
+aanvoer
+deploy/helm

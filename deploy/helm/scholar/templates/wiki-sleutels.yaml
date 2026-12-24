@@ -1,0 +1,48 @@
+{{- if and .Values.wiki.enabled (not .Values.wiki.existingKeySecret) }}
+{{- /*
+Three things that must belong together: the credential of the engine at the
+decision service, the key that signs decisions, and the public half of it that the
+wiki database trusts. The first two are made once and kept; the rest follows from
+them. `scholar-wiki sleutels <directory>` makes the same set by hand.
+*/}}
+{{- $name := include "scholar.keySecret" . }}
+{{- $tenant := include "scholar.tenant" . }}
+{{- $old := (lookup "v1" "Secret" .Release.Namespace $name).data | default dict }}
+{{- $app := index $old "app-sleutel" | default "" | b64dec | default (randAlphaNum 64 | sha256sum) }}
+{{- $key := index $old "sleutel.pem" | default "" | b64dec | default (genPrivateKey "ed25519") }}
+{{- /* Helm has no function for the public key. It is in a certificate: 32 bytes after this fixed header (RFC 8410). */}}
+{{- $cert := genSelfSignedCertWithKey "scholar-wiki" nil nil 1 $key }}
+{{- $der := $cert.Cert | replace "-----BEGIN CERTIFICATE-----" "" | replace "-----END CERTIFICATE-----" "" | replace "\n" "" | b64dec }}
+{{- $before := splitList "300506032b6570032100" (printf "%x" $der) | first }}
+{{- $at := int (add (div (len $before) 2) 10) }}
+{{- $x := substr $at (int (add $at 32)) $der | b64enc | replace "+" "-" | replace "/" "_" | trimSuffix "=" }}
+{{- if ne (len $x) 43 }}{{ fail "could not derive the public key of the wiki decisions" }}{{ end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "scholar.wikiLabels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  app-sleutel: {{ $app | b64enc }}
+  sleutel.pem: {{ $key | b64enc }}
+  apps.json: {{ list (dict
+      "app" "scholar-wiki"
+      "credential_sha256" ($app | sha256sum)
+      "prefixes" (list "https://id.indentia.ai/sources/{tenant}/")
+      "action_prefixes" (list "wiki.")
+      "tenants" (list $tenant)
+      "opa_path" "/v1/data/indentia/wiki/actions/decision") | toJson | b64enc }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-wiki-jwks
+  labels:
+    {{- include "scholar.wikiLabels" . | nindent 4 }}
+data:
+  jwks.json: {{ dict "keys" (list (dict "kty" "OKP" "crv" "Ed25519" "alg" "EdDSA" "use" "sig" "kid" "scholar-wiki" "x" $x)) | toJson | quote }}
+{{- end }}

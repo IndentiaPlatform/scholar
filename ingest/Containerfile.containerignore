@@ -1,0 +1,8 @@
+# Build context of the ingest image: only what the Containerfile copies.
+*
+!deploy
+deploy/*
+!ingest
+ingest/*
+!ingest/requirements.txt
+!ingest/ophalen.py

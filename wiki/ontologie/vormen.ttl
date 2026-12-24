@@ -1,0 +1,62 @@
+# De regels die IndentiaDB zelf afdwingt. Een GovernedCommit die ze schendt, wordt geweigerd voordat er iets is geschreven,
+# ook als de aanvraag niet van deze toepassing komt. Alles wat gepubliceerd is, hangt aan idoc:currentVersion.
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix idoc: <https://id.indentia.ai/document/> .
+@prefix kv: <https://id.indentia.ai/document/shape/_/> .
+
+kv:Gepubliceerd a sh:NodeShape ;
+  sh:targetSubjectsOf idoc:currentVersion ;
+  sh:property [ sh:path idoc:currentVersion ; sh:maxCount 1 ; sh:nodeKind sh:IRI ; sh:message "Er geldt hooguit één versie tegelijk." ] ;
+  sh:sparql [ sh:message "Een versie geldt pas als een mens haar heeft goedgekeurd." ; sh:select """
+    SELECT $this ?value WHERE { $this <https://id.indentia.ai/document/currentVersion> ?value .
+      FILTER NOT EXISTS { ?value <https://id.indentia.ai/governance/assetStatus> <https://id.indentia.ai/governance/asset-status/_/certified> } }""" ] ;
+  sh:sparql [ sh:message "De versie hoort bij een andere plek." ; sh:select """
+    SELECT $this ?value WHERE { $this <https://id.indentia.ai/document/currentVersion> ?value .
+      FILTER NOT EXISTS { ?value <https://id.indentia.ai/document/versionOf> $this } }""" ] ;
+  sh:sparql [ sh:message "Een zin zonder citaat kan niet worden gepubliceerd." ; sh:select """
+    SELECT $this ?value WHERE { $this <https://id.indentia.ai/document/currentVersion> ?value .
+      FILTER NOT EXISTS { ?value a <https://id.indentia.ai/document/KnowledgePageVersion> }
+      FILTER NOT EXISTS { ?value <https://id.indentia.ai/document/countedFrom> ?telling }
+      FILTER NOT EXISTS { ?value <https://id.indentia.ai/document/withdrawn> true }
+      FILTER NOT EXISTS { ?value <https://id.indentia.ai/document/editorial> ?eigen }
+      FILTER NOT EXISTS { ?steun <https://id.indentia.ai/document/supportedVersion> ?value ; <https://id.indentia.ai/document/quote> ?citaat } }""" ] ;
+  sh:sparql [ sh:message "Eigen tekst zonder citaat geldt pas als de beoordelaar haar heeft gelezen." ; sh:select """
+    SELECT $this ?value WHERE { $this <https://id.indentia.ai/document/currentVersion> ?value .
+      ?value <https://id.indentia.ai/document/editorial> ?eigen .
+      FILTER NOT EXISTS { ?value <https://id.indentia.ai/document/withdrawn> true }
+      FILTER NOT EXISTS { ?value <https://id.indentia.ai/document/readBy> ?lezer .
+        ?uit <https://id.indentia.ai/governance/asset> ?value ; <https://id.indentia.ai/governance/toStatus> <https://id.indentia.ai/governance/asset-status/_/certified> ; <http://www.w3.org/ns/prov#wasAssociatedWith> ?lezer } }""" ] ;
+  sh:sparql [ sh:message "Het citaat dekt deze zin niet, en niemand las het." ; sh:select """
+    SELECT $this ?value WHERE { $this <https://id.indentia.ai/document/currentVersion> ?value .
+      ?steun <https://id.indentia.ai/document/supportedVersion> ?value .
+      FILTER NOT EXISTS { ?value <https://id.indentia.ai/document/verdict> "steunt" }
+      FILTER NOT EXISTS { ?value <https://id.indentia.ai/document/readBy> ?lezer .
+        ?uit <https://id.indentia.ai/governance/asset> ?value ; <https://id.indentia.ai/governance/toStatus> <https://id.indentia.ai/governance/asset-status/_/certified> ; <http://www.w3.org/ns/prov#wasAssociatedWith> ?lezer } }""" ] ;
+  sh:sparql [ sh:message "Wie iets voorstelt, keurt het niet zelf goed." ; sh:select """
+    SELECT $this ?value WHERE { $this <https://id.indentia.ai/document/currentVersion> ?versie .
+      ?in <https://id.indentia.ai/governance/asset> ?versie ; <https://id.indentia.ai/governance/toStatus> <https://id.indentia.ai/governance/asset-status/_/proposed> ; <http://www.w3.org/ns/prov#wasAssociatedWith> ?value .
+      ?uit <https://id.indentia.ai/governance/asset> ?versie ; <https://id.indentia.ai/governance/toStatus> <https://id.indentia.ai/governance/asset-status/_/certified> ; <http://www.w3.org/ns/prov#wasAssociatedWith> ?value . }""" ] ;
+  sh:sparql [ sh:message "Een versie die nooit is voorgesteld, kan niet gelden." ; sh:select """
+    SELECT $this ?value WHERE { $this <https://id.indentia.ai/document/currentVersion> ?value .
+      FILTER NOT EXISTS { ?in <https://id.indentia.ai/governance/asset> ?value ; <https://id.indentia.ai/governance/toStatus> <https://id.indentia.ai/governance/asset-status/_/proposed> } }""" ] ;
+  sh:sparql [ sh:message "Een getelde zin heeft een invulplek nodig." ; sh:select """
+    SELECT $this ?value WHERE { $this <https://id.indentia.ai/document/currentVersion> ?value .
+      ?value <https://id.indentia.ai/document/countedFrom> ?telling ; <https://id.indentia.ai/document/text> ?tekst . FILTER(!CONTAINS(?tekst, "{")) }""" ] .
+
+kv:Versie a sh:NodeShape ;
+  sh:targetSubjectsOf idoc:versionOf ;
+  sh:property [ sh:path idoc:versionOf ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path idoc:proposedIn ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path idoc:verdict ; sh:maxCount 1 ; sh:in ( "steunt" "deels" "niet" "ongekeurd" ) ] .
+
+kv:Zinsversie a sh:NodeShape ;
+  sh:targetClass idoc:KnowledgeSentenceVersion ;
+  sh:property [ sh:path idoc:text ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+  sh:property [ sh:path idoc:editorial ; sh:maxCount 1 ; sh:in ( "ja" ) ] ;
+  sh:property [ sh:path idoc:blockForm ; sh:maxCount 1 ; sh:in ( "alinea" "punt" "nummer" "tabelkop" "tabelrij" ) ] .
+
+kv:Steun a sh:NodeShape ;
+  sh:targetSubjectsOf idoc:supportedVersion ;
+  sh:property [ sh:path idoc:supportedVersion ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+  sh:property [ sh:path idoc:quote ; sh:minCount 1 ; sh:maxCount 1 ; sh:minLength 12 ] .

@@ -1,0 +1,8 @@
+# Build context of the wiki engine: only its own source and the root certificate.
+*
+!wiki/Cargo.toml
+!wiki/Cargo.lock
+!wiki/ontologie
+!wiki/src
+!wiki/zaad
+**/.DS_Store

@@ -1,0 +1,91 @@
+/* Ingang van alle stijl. Tailwind leest alleen de bouwstenen van @indentia/ui die Scholar gebruikt, dus niet de hele
+   bibliotheek. De eigen regels staan in de laag `components`: hulpklassen van de bibliotheek winnen daarvan. */
+@import "@indentia/ui/tokens.css";
+@import "@indentia/ui/styles.css";
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@import "@indentia/ui/tw-theme.css";
+@import "../../node_modules/@indentia/ui/dist/ops/cinematic/core/styles.css";
+@import "../../node_modules/@indentia/ui/dist/ops/cinematic/agentkit/styles.css";
+@import "../../node_modules/@indentia/ui/dist/ops/cinematic/builder/styles.css";
+@import "../../node_modules/@indentia/ui/dist/ops/cinematic/extract/styles.css";
+@import "../../node_modules/@indentia/ui/dist/ops/cinematic/lineage/styles.css";
+@import "../../node_modules/@indentia/ui/dist/ops/cinematic/records/styles.css";
+@import "@xyflow/react/dist/style.css";
+@import "../../node_modules/@indentia/ui/dist/library/library.css";
+@import "./eigen.css" layer(components);
+@import "./beeld.css" layer(components);
+@import "./graaf.css" layer(components);
+
+@source "../../src";
+@source "../../node_modules/@indentia/ui/dist/primitives";
+@source "../../node_modules/@indentia/ui/dist/ops/cinematic/core";
+@source "../../node_modules/@indentia/ui/dist/ops/cinematic/agentkit";
+@source "../../node_modules/@indentia/ui/dist/ops/cinematic/builder";
+@source "../../node_modules/@indentia/ui/dist/ops/cinematic/extract";
+@source "../../node_modules/@indentia/ui/dist/ops/cinematic/lineage";
+@source "../../node_modules/@indentia/ui/dist/ops/cinematic/records";
+@source "../../node_modules/@indentia/ui/dist/ops/effect";
+@source "../../node_modules/@indentia/ui/dist/library/extend/{pdf-viewer,document-viewer-sidebar}.js";
+@source "../../node_modules/@indentia/ui/dist/library/components/{box-loader,search-input,document-viewer-loading}.js";
+@source "../../node_modules/@indentia/ui/dist/library/ui";
+
+@font-face { font-family: "Inter"; src: url("@fontsource/inter/files/inter-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("@fontsource/inter/files/inter-latin-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("@fontsource/inter/files/inter-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("@fontsource/inter/files/inter-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("@fontsource/space-grotesk/files/space-grotesk-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("@fontsource/space-grotesk/files/space-grotesk-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+
+/* ---- Het thema. Alles rekent met de kleuren van CinematicTheme; ook de tokens van de platformschil. */
+html { background: #f3f5f7; } html.dark { background: #0c121b; }
+body { margin: 0; }
+.thema {
+  --iu-bg: var(--cine-surface); --iu-bg-subtle: var(--cine-surface-2); --iu-bg-muted: var(--cine-surface-3);
+  --iu-fg: var(--cine-fg); --iu-fg-muted: var(--cine-fg-3); --iu-border: var(--cine-line); --iu-border-strong: var(--cine-line-strong); --iu-focus: var(--cine-accent);
+  --iu-shadow-md: 0 8px 24px -10px rgb(0 0 0 / .28); --iu-shadow-lg: 0 24px 60px -20px rgb(0 0 0 / .4);
+  --vlak: var(--cine-surface); --rand: var(--cine-line); --rand-sterk: var(--cine-line-strong); --tekst: var(--cine-fg); --zacht: var(--cine-fg-3);
+  --link: var(--cine-accent); --bezocht: #5b4a86; --accent: var(--cine-accent); --op-accent: var(--cine-accent-fg);
+  --voor: var(--cine-positive); --voor-vlak: color-mix(in srgb, var(--cine-positive) 13%, var(--cine-surface)); --tegen: var(--cine-warning); --tegen-vlak: color-mix(in srgb, var(--cine-warning) 13%, var(--cine-surface)); --open-vlak: var(--cine-surface-3);
+  --markering: color-mix(in srgb, var(--cine-warning) 26%, transparent); --fout: var(--cine-negative);
+  --amber-vlak: #fdf5e6;
+  --r1: #257de0; --r2: #f47230; --r3: #00b894; --r4: #f2a600; --r5: #ee7fac; --r6: #008a17; --r7: #6a4ce2; --r8: #ec4647; --seq-0: var(--cine-surface-3); --seq-a: #dbeafe; --seq-z: #0e3d7e;
+}
+.dark .thema {
+  --bezocht: #c0b1ea; --amber-vlak: #241f1e;
+  --r1: #338ced; --r2: #e76624; --r3: #00a888; --r4: #d28e05; --r5: #e24d8b; --r6: #0aac23; --r7: #9887ef; --r8: #eb6263; --seq-a: #14304f; --seq-z: #7db8f5;
+}
+
+/* ---- De platformschil in dit palet */
+.thema .scholar { min-height: 100dvh; background: var(--cine-bg); color: var(--cine-fg); font-family: var(--iu-font-body); }
+.thema .scholar > .iu-app-header { background: var(--cine-bg); border-bottom: 1px solid var(--cine-line); box-shadow: none; backdrop-filter: none; }
+.thema .scholar > .iu-app-header .iu-app-header__inner { min-height: 56px; height: 56px; padding: 0 18px 0 14px; flex-wrap: nowrap; }
+/* De bibliotheek zet het zoekveld onder 1200 px op een tweede rij; hier is het klein genoeg om te blijven staan. */
+.thema .scholar > .iu-app-header .iu-app-header__center { order: 0; flex-basis: auto; }
+.thema .scholar > .iu-app-footer { background: var(--cine-bg); border-color: var(--cine-line); }
+.thema .scholar .iu-shell__sidebar { top: 56px; height: calc(100dvh - 56px); max-height: none; overflow: hidden; border: 0; z-index: 20; }
+.thema .scholar .iu-shell__main { overflow: visible; min-width: 0; outline: none; }
+
+.iu-rail { height: 100%; background: var(--cine-bg) !important; gap: 0 !important; padding-top: 6px !important; padding-bottom: 8px !important; }
+.iu-rail[data-expanded="true"] { width: 208px !important; flex-basis: 208px !important; }
+.iu-rail-logo-row { display: none !important; }
+.iu-rail-group { gap: 1px !important; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.iu-rail:not([data-expanded="true"]) .iu-rail-group { overflow: visible; }
+.iu-rail-btn { height: 32px !important; flex: none; border-radius: 8px !important; }
+.iu-rail-label { font-size: 13.5px !important; }
+.iu-rail-btn.is-active { background: var(--cine-surface-3) !important; border-color: transparent !important; box-shadow: none !important; }
+.iu-rail-btn.is-active .iu-rail-icon { color: var(--cine-accent); }
+/* De tekst in het productlabel haalt op licht 4,2; zo haalt hij 4,5 of meer. */
+:root:not(.dark) .iu-product-tag--cyan { color: #0b5c74; }
+.iu-rail-count { background: var(--cine-warning) !important; color: var(--cine-bg) !important; font-size: 12px !important; line-height: 16px; }
+.rail-kop { display: block; padding: 13px 10px 3px; font-size: 12px; line-height: 16px; color: var(--cine-fg-3); }
+.iu-rail:not([data-expanded="true"]) .rail-kop { height: 1px; padding: 0; margin: 7px 9px; width: 18px; background: var(--cine-line-strong); font-size: 0; }
+
+/* ---- Bibliotheekonderdelen leesbaar houden: tekst nooit kleiner dan 12 pixels */
+.thema [data-builder-frame] { box-shadow: none; }
+.thema [data-builder-frame] textarea { font-size: 16px; line-height: 1.5; }
+.thema [data-builder-frame] textarea::placeholder { color: var(--cine-fg-3); }
+.thema [data-slot^="effect-"] :is(.text-xs, [class*="text-[10px]"], [class*="text-[11px]"]), .thema [data-slot^="goal-"] :is(.text-xs, [class*="text-[10px]"], [class*="text-[11px]"]) { font-size: 12.5px; text-transform: none; letter-spacing: 0; }
+.thema .react-flow__attribution { background: transparent; font-size: 12px; } .thema .react-flow__attribution a { color: var(--cine-fg-3); }

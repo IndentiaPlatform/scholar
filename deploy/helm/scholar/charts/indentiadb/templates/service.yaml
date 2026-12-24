@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "indentiadb.fullname" . }}
+  labels:
+    {{- include "indentiadb.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "indentiadb.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "indentiadb.fullname" . }}-headless
+  labels:
+    {{- include "indentiadb.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "indentiadb.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 7001
+      targetPort: http
+      protocol: TCP

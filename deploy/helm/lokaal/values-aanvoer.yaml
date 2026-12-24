@@ -1,0 +1,8 @@
+# De webapp die rapporten omzet en op de Pulsar uit pulsar.yaml zet. aanvoer.sh gebruikt dit bestand.
+aanvoer:
+  enabled: true
+  image: {registry: ghcr.io, repository: indentiaplatform/scholar-aanvoer, tag: "0.1.0"}
+  url: http://localhost:8483
+  service: {type: LoadBalancer, port: 8483}
+  pulsar:
+    topic: persistent://public/default/silver-ready

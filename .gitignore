@@ -1,0 +1,14 @@
+# Brons, zilver en lokale runtime. Volledige teksten en PDF's van de instituten horen niet in Git; de goudlaag (dataset/) wel.
+data/
+node_modules/
+target/
+dist/
+.vite/
+*.log
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.DS_Store
+report.xml

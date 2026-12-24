@@ -1,0 +1,75 @@
+# T-Box van de kennisbank (ADR-121: document-domein). Een pagina en een zin zijn vaste plekken; hun tekst zit in versies.
+# De IRI van een versie bevat de sha256 van haar inhoud, zodat elke lezer kan narekenen of er iets aan veranderd is.
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX idoc: <https://id.indentia.ai/document/>
+
+idoc:KnowledgeBase a owl:Class ; rdfs:label "Kennisbank"@nl .
+idoc:KnowledgePage a owl:Class ; rdfs:label "Artikel"@nl ; rdfs:comment "Vaste plek van een artikel."@nl .
+idoc:KnowledgePageVersion a owl:Class ; rdfs:label "Versie van een artikelkop"@nl .
+idoc:KnowledgeSentence a owl:Class ; rdfs:label "Zin"@nl ; rdfs:comment "Vaste plek van een zin in een artikel."@nl .
+idoc:KnowledgeSentenceVersion a owl:Class ; rdfs:label "Versie van een zin"@nl .
+idoc:KnowledgeSupport a owl:Class ; rdfs:label "Steunbewering"@nl ; rdfs:comment "Noemt de triple claim cito:supports zin met rdf:reifies en beweert die niet."@nl .
+idoc:KnowledgeProposal a owl:Class ; rdfs:label "Voorstel"@nl .
+idoc:KnowledgeReport a owl:Class ; rdfs:label "Melding van een lezer"@nl .
+idoc:KnowledgeConflict a owl:Class ; rdfs:label "Tegenspraak"@nl .
+idoc:KnowledgeConflictVersion a owl:Class ; rdfs:label "Versie van een tegenspraak"@nl .
+idoc:KnowledgeRelation a owl:Class ; rdfs:label "Verband"@nl .
+idoc:KnowledgeRelationVersion a owl:Class ; rdfs:label "Versie van een verband"@nl .
+
+idoc:currentVersion a owl:ObjectProperty ; rdfs:label "geldende versie"@nl .
+idoc:versionOf a owl:ObjectProperty ; rdfs:label "versie van"@nl .
+idoc:partOfPage a owl:ObjectProperty ; rdfs:label "staat in artikel"@nl .
+idoc:proposedIn a owl:ObjectProperty ; rdfs:label "voorgesteld in"@nl .
+idoc:supportedVersion a owl:ObjectProperty ; rdfs:label "gesteunde versie"@nl .
+idoc:readBy a owl:ObjectProperty ; rdfs:label "citaat gelezen door"@nl ; rdfs:comment "Deze persoon las het citaat en vindt dat het de zin dekt."@nl .
+idoc:text a owl:DatatypeProperty ; rdfs:range xsd:string .
+idoc:quote a owl:DatatypeProperty ; rdfs:label "letterlijk citaat"@nl .
+idoc:verdict a owl:DatatypeProperty ; rdfs:label "oordeel van de keurder"@nl ; rdfs:comment "steunt, deels, niet of ongekeurd"@nl .
+idoc:countedFrom a owl:DatatypeProperty ; rdfs:label "geteld uit"@nl ; rdfs:comment "De zin bevat een invulplek die de graaf vult."@nl .
+idoc:withdrawn a owl:DatatypeProperty ; rdfs:range xsd:boolean ; rdfs:label "van de pagina gehaald"@nl .
+
+idoc:Document a owl:Class ; rdfs:label "Publicatie"@nl .
+idoc:Claim a owl:Class ; rdfs:label "Citaat uit een publicatie"@nl ; rdfs:comment "Een letterlijk stuk tekst van een bladzijde."@nl .
+idoc:verdictBy a owl:ObjectProperty ; rdfs:label "oordeel van"@nl .
+idoc:aboutPlace a owl:ObjectProperty ; rdfs:label "gaat over"@nl .
+idoc:closedBy a owl:ObjectProperty ; rdfs:label "gesloten door"@nl .
+idoc:sourceKey a owl:DatatypeProperty ; rdfs:label "publicatie van het citaat"@nl ; rdfs:comment "De sleutel van de publicatie binnen de kennisbank."@nl .
+idoc:pageNumber a owl:DatatypeProperty ; rdfs:label "bladzijde"@nl ; rdfs:comment "De bladzijde in de pdf, geteld vanaf 1."@nl .
+idoc:quotePrefix a owl:DatatypeProperty ; rdfs:label "tekst voor het citaat"@nl ; rdfs:comment "Alleen om woorden als dit en het te begrijpen; geen bewijs."@nl .
+idoc:quoteSuffix a owl:DatatypeProperty ; rdfs:label "tekst na het citaat"@nl ; rdfs:comment "Alleen om woorden als dit en het te begrijpen; geen bewijs."@nl .
+idoc:quoteNote a owl:DatatypeProperty ; rdfs:label "let op bij dit citaat"@nl .
+idoc:independenceGroup a owl:DatatypeProperty ; rdfs:label "groep van onderling afhankelijke bronnen"@nl ; rdfs:comment "Citaten in een groep herhalen dezelfde aanname en tellen samen als een bron."@nl .
+idoc:landingPage a owl:DatatypeProperty ; rdfs:label "pagina bij de uitgever"@nl .
+idoc:reportNumber a owl:DatatypeProperty ; rdfs:label "rapportnummer"@nl .
+idoc:contentUrl a owl:DatatypeProperty ; rdfs:label "adres van de pdf"@nl .
+idoc:contentSha256 a owl:DatatypeProperty ; rdfs:label "sha256 van de pdf"@nl .
+idoc:claimKey a owl:DatatypeProperty ; rdfs:label "sleutel van het citaat"@nl .
+idoc:side a owl:DatatypeProperty ; rdfs:label "kant"@nl ; rdfs:comment "Bij een tegenspraak: voor of tegen."@nl .
+idoc:supportOrder a owl:DatatypeProperty ; rdfs:label "volgorde van het citaat"@nl .
+idoc:verdictNote a owl:DatatypeProperty ; rdfs:label "toelichting van de keurder"@nl .
+idoc:reporterName a owl:DatatypeProperty ; rdfs:label "naam van de melder"@nl .
+idoc:closedAt a owl:DatatypeProperty ; rdfs:label "gesloten op"@nl .
+idoc:sectionTitle a owl:DatatypeProperty ; rdfs:label "kop"@nl .
+idoc:sectionOrder a owl:DatatypeProperty ; rdfs:label "volgorde van de kop"@nl .
+idoc:sentenceOrder a owl:DatatypeProperty ; rdfs:label "volgorde binnen de kop"@nl .
+idoc:countKind a owl:DatatypeProperty ; rdfs:label "wat er wordt geteld"@nl .
+idoc:withdrawnReason a owl:DatatypeProperty ; rdfs:label "reden van weghalen"@nl .
+idoc:relationFrom a owl:DatatypeProperty ; rdfs:label "van artikel"@nl .
+idoc:relationKind a owl:DatatypeProperty ; rdfs:label "soort verband"@nl ; rdfs:comment "Een werkwoordsvorm, zoals draagt bij aan."@nl .
+idoc:relationTo a owl:DatatypeProperty ; rdfs:label "naar artikel"@nl .
+idoc:conflictQuestion a owl:DatatypeProperty ; rdfs:label "vraag"@nl .
+idoc:conflictNote a owl:DatatypeProperty ; rdfs:label "waarom de bronnen verschillen"@nl .
+idoc:conflictState a owl:DatatypeProperty ; rdfs:label "stand van de tegenspraak"@nl .
+idoc:labelFor a owl:DatatypeProperty ; rdfs:label "naam van de ene kant"@nl .
+idoc:labelAgainst a owl:DatatypeProperty ; rdfs:label "naam van de andere kant"@nl .
+
+idoc:KnowledgeCategory a owl:Class ; rdfs:label "Categorie"@nl ; rdfs:comment "Een onderwerp waaronder artikelen staan; de kop van een artikel wijst ernaar met dcterms:subject."@nl .
+idoc:categories a owl:DatatypeProperty ; rdfs:label "categorieën"@nl ; rdfs:comment "De namen, met een puntkomma ertussen."@nl .
+idoc:alternativeNames a owl:DatatypeProperty ; rdfs:label "andere namen"@nl ; rdfs:comment "Namen waaronder een lezer het artikel ook zoekt, met een puntkomma ertussen."@nl .
+idoc:sectionLayout a owl:DatatypeProperty ; rdfs:label "indeling"@nl ; rdfs:comment "JSON: per kop de sleutel (idoc:sectionOrder), de tekst en het niveau, in de volgorde van de pagina. Ontbreekt zij, dan volgt de indeling uit de zinnen."@nl .
+idoc:blockForm a owl:DatatypeProperty ; rdfs:label "vorm"@nl ; rdfs:comment "alinea, punt, nummer, tabelkop of tabelrij; zonder vorm loopt de zin door in de alinea ervoor."@nl .
+idoc:editorial a owl:DatatypeProperty ; rdfs:label "eigen tekst"@nl ; rdfs:comment "Tekst van de redactie zonder citaat. Geldt pas als de beoordelaar haar heeft gelezen, en noemt geen getal."@nl .
+idoc:attemptNumber a owl:DatatypeProperty ; rdfs:label "poging"@nl ; rdfs:comment "Onderscheidt een voorstel van een eerder voorstel met precies dezelfde inhoud."@nl .
+idoc:replyTo a owl:ObjectProperty ; rdfs:label "antwoord op"@nl ; rdfs:comment "De melding waar deze melding op antwoordt."@nl .

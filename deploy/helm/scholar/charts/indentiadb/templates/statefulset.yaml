@@ -1,0 +1,187 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "indentiadb.fullname" . }}
+  labels:
+    {{- include "indentiadb.labels" . | nindent 4 }}
+spec:
+  # Single node. A second pod would get its own empty volume, not a copy.
+  replicas: 1
+  serviceName: {{ include "indentiadb.fullname" . }}-headless
+  selector:
+    matchLabels:
+      {{- include "indentiadb.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "indentiadb.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        kubectl.kubernetes.io/default-container: indentiadb
+        checksum/config: {{ tpl (printf "%s%s" (include "indentiadb.serverToml" .) (include "indentiadb.securityToml" .)) . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with concat .Values.imagePullSecrets ((.Values.global).imagePullSecrets | default list) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "indentiadb.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: indentiadb
+          image: {{ include "indentiadb.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve", "--config", "/config/indentiagraph.toml"]
+          ports:
+            - name: http
+              containerPort: 7001
+              protocol: TCP
+          env:
+            # The process writes to /data and /tmp only.
+            - name: HOME
+              value: /tmp
+            - name: IG_RDF_WAL_DIR
+              value: /data/rdf-wal
+            {{- with .Values.policyProof }}
+            {{- if .enabled }}
+            {{- if and .jwksConfigMap .jwksUrl }}
+            {{- fail "set policyProof.jwksConfigMap or policyProof.jwksUrl, not both" }}
+            {{- end }}
+            {{- if .jwksConfigMap }}
+            - name: IG_POLICY_PROOF_JWKS_FILE
+              value: /etc/indentiadb/policy-proof/jwks.json
+            {{- else }}
+            - name: IG_ACTION_PROOF_JWKS_URL
+              value: {{ tpl (required "policyProof needs jwksConfigMap or jwksUrl" .jwksUrl) $ | quote }}
+            {{- end }}
+            - name: IG_POLICY_PROOF_ISSUER
+              value: {{ tpl (required "policyProof.issuer is required" .issuer) $ | quote }}
+            - name: IG_POLICY_PROOF_AUDIENCE
+              value: {{ tpl .audience $ | quote }}
+            - name: IG_POLICY_PROOF_KID
+              value: {{ tpl (required "policyProof.kid is required" .kid) $ | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /live
+              port: http
+            periodSeconds: {{ .Values.startupProbe.periodSeconds }}
+            timeoutSeconds: 5
+            failureThreshold: {{ .Values.startupProbe.failureThreshold }}
+          # /live answers while the process runs. /health also reports states that
+          # pass by themselves; a restart would only make those last longer.
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: tokens
+              mountPath: /etc/indentiadb/tokens
+              readOnly: true
+            {{- if and .Values.policyProof.enabled .Values.policyProof.jwksConfigMap }}
+            - name: policy-proof
+              mountPath: /etc/indentiadb/policy-proof
+              readOnly: true
+            {{- end }}
+            {{- if include "indentiadb.oidcCa" . }}
+            - name: oidc-ca
+              mountPath: /etc/indentiadb/oidc-ca
+              readOnly: true
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "indentiadb.fullname" . }}-config
+        # 0444: readable without fsGroup, also with a UID that OpenShift assigns.
+        - name: tokens
+          secret:
+            secretName: {{ include "indentiadb.tokenSecret" . }}
+            defaultMode: 0444
+        {{- if and .Values.policyProof.enabled .Values.policyProof.jwksConfigMap }}
+        - name: policy-proof
+          configMap:
+            name: {{ tpl .Values.policyProof.jwksConfigMap . }}
+        {{- end }}
+        {{- with include "indentiadb.oidcCa" . }}
+        - name: oidc-ca
+          configMap:
+            name: {{ . }}
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
+        {{- if not .Values.persistence.enabled }}
+        - name: data
+          emptyDir:
+            {{- with .Values.persistence.emptyDirSizeLimit }}
+            sizeLimit: {{ . }}
+            {{- end }}
+        {{- end }}
+  {{- if .Values.persistence.enabled }}
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: {{ .Values.persistence.whenDeleted }}
+    whenScaled: Retain
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "indentiadb.selectorLabels" . | nindent 10 }}
+      spec:
+        accessModes:
+          {{- toYaml .Values.persistence.accessModes | nindent 10 }}
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}
+  {{- end }}

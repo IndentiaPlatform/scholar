@@ -1,0 +1,38 @@
+scholar-wiki
+================
+
+Deze crate gebruikt ideeën en teksten uit de onderstaande projecten. Alleen code en tekst onder MIT of Apache-2.0 is
+overgenomen. Projecten onder GPL, AGPL, PolyForm, BSL of de Elastic-licentie zijn bestudeerd en niet overgenomen.
+
+atomicstrata/llm-wiki-compiler (MIT, Copyright (c) 2026 atomicmemory)
+  src/eval/citation-support.ts: de maatlat 0/1/2 en de opdracht aan de keurder, aangepast in src/keurder.rs (KEUR).
+
+GoogleCloudPlatform/knowledge-compiler (Apache-2.0, Copyright 2026 Google LLC)
+  deploy/cloudrun-mcp/mcp_server.py, _fence_untrusted_source: het omheinen van brontekst, herschreven in Rust in
+  src/keurder.rs (omheind).
+
+Eigen code van Indentia, overgenomen uit andere repository's:
+  effectgraaf, crates/effect-api/src/governed.rs: feiten, patch-hash en besluitaanvraag (src/rdf.rs, src/besluit.rs).
+  idea, docs/research/okf-wiki-uit-artikelen: de OKF-uitvoer (src/okf.rs), de beginartikelen (zaad/) en het scherm, herschreven in React
+  (../src/wiki/).
+
+MIT License (atomicstrata/llm-wiki-compiler)
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+De volledige tekst van Apache-2.0 staat op https://www.apache.org/licenses/LICENSE-2.0

@@ -1,0 +1,15 @@
+{
+  "name": "@indentia/scholar-assistent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Onderzoeksassistent van Scholar: een pi-agent met alleen-lezen tools over het corpus, via AgentGateway",
+  "dependencies": {
+    "@mariozechner/pi-agent-core": "0.52.6",
+    "@mariozechner/pi-ai": "0.52.6",
+    "@sinclair/typebox": "0.34.41",
+    "acorn": "8.15.0",
+    "d3": "7.9.0",
+    "eslint-scope": "9.1.2"
+  }
+}

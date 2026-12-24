@@ -1,0 +1,12 @@
+# Wat er in het image van de aanvoer zit. Vastgezet met hashes in requirements.txt; opnieuw maken:
+#   uv pip compile aanvoer/requirements.in -o aanvoer/requirements.txt --generate-hashes --no-annotate \
+#     --python-version 3.12 --python-platform x86_64-manylinux_2_28 --torch-backend cpu
+# Van Docling alleen wat een PDF nodig heeft. PyTorch is de uitgave zonder CUDA: die rekent alleen op de processor.
+docling-slim[convert-core,format-pdf,models-local,feat-ocr-rapidocr-onnx]==2.151.1
+# docling-parse breekt vanaf 7.25 woorden in oude LaTeX-rapporten ("outp erforms"), en docling-slim vraagt vanaf 2.152 om 7.27.
+# aanvoer/tests/rooktest.py ziet dat niet: kijk bij een nieuwere versie zelf naar bladzijde 15 van nlr-799.
+docling-parse==7.24.2
+onnxruntime
+pulsar-client==3.13.0
+torch
+torchvision

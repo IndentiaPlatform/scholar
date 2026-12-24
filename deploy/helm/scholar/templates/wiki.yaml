@@ -1,0 +1,270 @@
+{{- define "scholar.wikiConfig" -}}
+{{- $w := .Values.wiki }}
+{{- $s3 := and .Values.documents.s3.url (not $w.pageTexts.existingClaim) }}
+{{- $texts := or $s3 $w.pageTexts.existingClaim -}}
+WIKI_TENANT: {{ include "scholar.tenant" . | quote }}
+WIKI_ADRES: "0.0.0.0:7499"
+WIKI_IG_URL: {{ include "scholar.wikidb" . | quote }}
+WIKI_BESLUIT_URL: "http://127.0.0.1:8080"
+WIKI_ISSUER: {{ required "global.oidc.issuer is required" .Values.global.oidc.issuer | quote }}
+WIKI_JWKS_URL: {{ required "global.oidc.jwksUrl is required" .Values.global.oidc.jwksUrl | quote }}
+WIKI_PUBLIEK: {{ .Values.global.oidc.audience | quote }}
+WIKI_IEDEREEN_LEEST: {{ ternary "1" "0" $w.everyoneReads | quote }}
+WIKI_DIENST_TOKEN: "/sleutels/dienst/dienst"
+WIKI_APP_SLEUTEL: "/sleutels/motor/app-sleutel"
+{{- if $texts }}
+WIKI_BRONNEN: "/data/bronnen/{{ ternary "bronnen.json" $w.pageTexts.file (not (not $s3)) }}"
+{{- end }}
+{{- if .Values.llm.url }}
+WIKI_LLM_URL: {{ .Values.llm.url | quote }}
+WIKI_LLM_MODEL: {{ $w.model | default (.Values.llm.models | splitList "," | last) | trim | quote }}
+{{- end }}
+{{- if .Values.global.caConfigMap }}
+SSL_CERT_FILE: "/etc/scholar-ca/ca.crt"
+{{- end }}
+{{- end -}}
+
+{{- if .Values.wiki.enabled }}
+{{- $w := .Values.wiki }}
+{{- $s3 := and .Values.documents.s3.url (not $w.pageTexts.existingClaim) }}
+{{- $texts := or $s3 $w.pageTexts.existingClaim }}
+{{- $motor := include "scholar.image" (dict "root" $ "image" $w.image "what" "wiki.image") }}
+{{- $ca := .Values.global.caConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-wiki-config
+  labels:
+    {{- include "scholar.wikiLabels" . | nindent 4 }}
+data:
+  {{- include "scholar.wikiConfig" . | nindent 2 }}
+---
+# Who may propose, approve and withdraw. The tests are in wiki/beleid.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-wiki-beleid
+  labels:
+    {{- include "scholar.wikiLabels" . | nindent 4 }}
+data:
+  wiki.rego: |
+    {{- .Files.Get "files/wiki.rego" | required "files/wiki.rego is missing from the chart" | nindent 4 }}
+---
+# Without a volume of its own: everything is in the wiki database.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-wiki
+  labels:
+    {{- include "scholar.wikiLabels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    # One engine at a time decides on a proposal.
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "scholar.wikiSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "scholar.wikiLabels" . | nindent 8 }}
+      annotations:
+        kubectl.kubernetes.io/default-container: motor
+        checksum/config: {{ include "scholar.wikiConfig" . | sha256sum }}
+        checksum/policy: {{ .Files.Get "files/wiki.rego" | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "scholar.podSecurityContext" . | nindent 8 }}
+      initContainers:
+        {{- if $s3 }}
+        - name: bronnen
+          image: {{ include "scholar.image" (dict "root" $ "image" .Values.image "what" "image") | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "server/wiki-bronnen.ts", "/data/bronnen/bronnen.json"]
+          env:
+            {{- include "scholar.s3Env" . | nindent 12 }}
+            {{- if $ca }}
+            - {name: NODE_EXTRA_CA_CERTS, value: /etc/scholar-ca/ca.crt}
+            {{- end }}
+          resources:
+            {{- toYaml $w.sidecarResources | nindent 12 }}
+          securityContext:
+            {{- include "scholar.closed" . | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: bronnen, mountPath: /data/bronnen}
+            {{- if $ca }}
+            - {name: ca, mountPath: /etc/scholar-ca, readOnly: true}
+            {{- end }}
+        {{- end }}
+        # Activates the ontology and its shapes. The only user of the admin token.
+        # Fails, and is started again, as long as the database is not there.
+        - name: release
+          image: {{ $motor | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["release"]
+          envFrom:
+            - configMapRef: {name: {{ .Release.Name }}-wiki-config}
+          env:
+            - {name: WIKI_BEHEER_TOKEN, value: /sleutels/beheer/beheer}
+          resources:
+            {{- toYaml $w.sidecarResources | nindent 12 }}
+          securityContext:
+            {{- include "scholar.closed" . | nindent 12 }}
+          volumeMounts:
+            - {name: beheer, mountPath: /sleutels/beheer, readOnly: true}
+            - {name: dienst, mountPath: /sleutels/dienst, readOnly: true}
+            - {name: motor, mountPath: /sleutels/motor, readOnly: true}
+            {{- if $texts }}
+            - {name: bronnen, mountPath: /data/bronnen, readOnly: true}
+            {{- end }}
+            {{- if $ca }}
+            - {name: ca, mountPath: /etc/scholar-ca, readOnly: true}
+            {{- end }}
+      containers:
+        - name: motor
+          image: {{ $motor | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          envFrom:
+            - configMapRef: {name: {{ .Release.Name }}-wiki-config}
+          {{- if and .Values.llm.url .Values.llm.existingSecret }}
+          env:
+            - name: WIKI_LLM_SLEUTEL
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.llm.existingSecret }}, key: api-key}
+          {{- end }}
+          ports:
+            - {name: http, containerPort: 7499}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $w.resources | nindent 12 }}
+          securityContext:
+            {{- include "scholar.closed" . | nindent 12 }}
+          volumeMounts:
+            - {name: dienst, mountPath: /sleutels/dienst, readOnly: true}
+            - {name: motor, mountPath: /sleutels/motor, readOnly: true}
+            {{- if $texts }}
+            - {name: bronnen, mountPath: /data/bronnen, readOnly: true}
+            {{- end }}
+            {{- if $ca }}
+            - {name: ca, mountPath: /etc/scholar-ca, readOnly: true}
+            {{- end }}
+        # opa and besluit listen on loopback and have no shell, so no probes: a crash
+        # restarts the container, and without them the engine refuses every write.
+        - name: opa
+          image: {{ include "scholar.image" (dict "root" $ "image" $w.opa.image "what" "wiki.opa.image") | quote }}
+          # Decision logs on: without a decision_id the decision service does not sign.
+          args: ["run", "--server", "--addr=127.0.0.1:8181", "--set=decision_logs.console=true", "/beleid/wiki.rego"]
+          resources:
+            {{- toYaml $w.sidecarResources | nindent 12 }}
+          securityContext:
+            {{- include "scholar.closed" . | nindent 12 }}
+          volumeMounts:
+            - {name: beleid, mountPath: /beleid, readOnly: true}
+        - name: besluit
+          image: {{ include "scholar.image" (dict "root" $ "image" $w.decision.image "what" "wiki.decision.image") | quote }}
+          env:
+            - {name: LISTEN_ADDR, value: "127.0.0.1:8080"}
+            - {name: OPA_URL, value: "http://127.0.0.1:8181"}
+            - {name: ACTION_PROOF_PRIVATE_KEY_FILE, value: /sleutels/besluit/sleutel.pem}
+            - {name: ACTION_PROOF_KID, value: {{ .Values.wikidb.policyProof.kid | quote }}}
+            - {name: ACTION_PROOF_ISSUER, value: {{ .Values.wikidb.policyProof.issuer | quote }}}
+            - {name: ACTION_PROOF_AUDIENCE, value: {{ .Values.wikidb.policyProof.audience | quote }}}
+            - {name: ACTION_DECISION_APPS_FILE, value: /sleutels/besluit/apps.json}
+          resources:
+            {{- toYaml $w.sidecarResources | nindent 12 }}
+          securityContext:
+            {{- include "scholar.closed" . | nindent 12 }}
+          volumeMounts:
+            - {name: besluit, mountPath: /sleutels/besluit, readOnly: true}
+      volumes:
+        # Each container mounts only its own key. 0444: readable with any UID.
+        - name: beheer
+          secret:
+            secretName: {{ include "indentiadb.tokenSecret" .Subcharts.wikidb }}
+            defaultMode: 0444
+            items: [{key: beheer, path: beheer}]
+        - name: dienst
+          secret:
+            secretName: {{ include "indentiadb.tokenSecret" .Subcharts.wikidb }}
+            defaultMode: 0444
+            items: [{key: dienst, path: dienst}]
+        - name: motor
+          secret:
+            secretName: {{ include "scholar.keySecret" . }}
+            defaultMode: 0444
+            items: [{key: app-sleutel, path: app-sleutel}]
+        - name: besluit
+          secret:
+            secretName: {{ include "scholar.keySecret" . }}
+            defaultMode: 0444
+            items: [{key: sleutel.pem, path: sleutel.pem}, {key: apps.json, path: apps.json}]
+        - name: beleid
+          configMap: {name: {{ .Release.Name }}-wiki-beleid}
+        {{- if $s3 }}
+        - name: bronnen
+          emptyDir: {}
+        {{- else if $texts }}
+        - name: bronnen
+          persistentVolumeClaim: {claimName: {{ $w.pageTexts.existingClaim }}, readOnly: true}
+        {{- end }}
+        {{- if $ca }}
+        - name: ca
+          configMap: {name: {{ $ca }}}
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-wiki
+  labels:
+    {{- include "scholar.wikiLabels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "scholar.wikiSelector" . | nindent 4 }}
+  ports:
+    - {name: http, port: 7499, targetPort: http, protocol: TCP}
+{{- if .Values.networkPolicy.enabled }}
+---
+# Only Scholar itself, and every request carries the token of the user.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-wiki
+  labels:
+    {{- include "scholar.wikiLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "scholar.wikiSelector" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "scholar.selector" . | nindent 14 }}
+      ports:
+        - {port: http, protocol: TCP}
+{{- end }}
+{{- end }}

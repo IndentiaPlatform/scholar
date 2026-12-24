@@ -1,0 +1,97 @@
+# Vocabulaire van Indentia Scholar. Prefix isch:, autoriteit https://id.indentia.ai/ (ADR-121).
+# Het domein `scholar/` staat in ADR-121, amendement van 23 december 2026 (zie docs/ontologie.md).
+# Bestaande vocabulaires zijn hergebruikt als type of eigenschap; er worden geen IRI's onder die vocabulaires gemaakt.
+@prefix isch:    <https://id.indentia.ai/scholar/> .
+@prefix idoc:    <https://id.indentia.ai/document/> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
+@prefix prov:    <http://www.w3.org/ns/prov#> .
+@prefix fabio:   <http://purl.org/spar/fabio/> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+isch:ontology a owl:Ontology ;
+  dcterms:title "Indentia Scholar"@nl, "Indentia Scholar"@en ;
+  dcterms:description "Publicaties, uitspraken met vindplaats, stellingen, bewijs, effectketens, en begrippen en metadata die uit de rapporten zijn gelezen."@nl ;
+  owl:versionInfo "0.3.0" .
+
+# ---- Klassen
+isch:Publication a owl:Class ; rdfs:subClassOf idoc:Document, prov:Entity ; rdfs:label "publicatie"@nl, "publication"@en ;
+  rdfs:comment "Een openbaar rapport, artikel of andere uitgave van TNO, MARIN of NLR."@nl .
+isch:AuthorName a owl:Class ; rdfs:label "auteursnaam"@nl, "author name"@en ;
+  rdfs:comment "Een naam zoals die in de metadata staat. Geen vastgestelde persoon: twee mensen met dezelfde naam delen deze naam."@nl .
+isch:Claim a owl:Class ; rdfs:subClassOf prov:Entity ; rdfs:label "uitspraak"@nl, "claim"@en ;
+  rdfs:comment "Een letterlijk citaat met vindplaats. Dat de uitspraak in de graaf staat, betekent niet dat hij waar is."@nl .
+isch:Proposition a owl:Class ; rdfs:label "stelling"@nl, "proposition"@en ;
+  rdfs:comment "Een toetsbare bewering. Het oordeel wordt berekend uit de beoordelingen en niet opgeslagen."@nl .
+isch:Assessment a owl:Class ; rdfs:subClassOf prov:Activity ; rdfs:label "beoordeling"@nl, "assessment"@en ;
+  rdfs:comment "Reificeert een tripelterm (uitspraak cito:supports/cito:disputes stelling), met kracht, onafhankelijke groep en beoordelaar. De tripel zelf wordt niet beweerd."@nl .
+isch:EffectChain a owl:Class ; rdfs:label "effectketen"@nl, "effect chain"@en .
+isch:ChainElement a owl:Class ; rdfs:label "ketenelement"@nl, "chain element"@en .
+isch:Effect a owl:Class ; rdfs:subClassOf isch:ChainElement ; rdfs:label "effect"@nl, "effect"@en .
+isch:Measure a owl:Class ; rdfs:subClassOf isch:ChainElement ; rdfs:label "maatregel"@nl, "measure"@en .
+isch:Hypothesis a owl:Class ; rdfs:subClassOf isch:ChainElement ; rdfs:label "hypothese"@nl, "hypothesis"@en .
+isch:Assumption a owl:Class ; rdfs:subClassOf isch:ChainElement ; rdfs:label "aanname"@nl, "assumption"@en .
+isch:Decision a owl:Class ; rdfs:subClassOf isch:ChainElement ; rdfs:label "besluit"@nl, "decision"@en .
+isch:Lesson a owl:Class ; rdfs:subClassOf isch:ChainElement ; rdfs:label "les"@nl, "lesson"@en .
+isch:Observation a owl:Class ; rdfs:subClassOf isch:ChainElement ; rdfs:label "waarde"@nl, "observation"@en .
+
+# ---- Eigenschappen van publicaties
+isch:institute a owl:DatatypeProperty ; rdfs:domain isch:Publication ; rdfs:range xsd:string ; rdfs:label "instituut"@nl .
+isch:reportNumber a owl:DatatypeProperty ; rdfs:domain isch:Publication ; rdfs:range xsd:string ; rdfs:label "rapportnummer"@nl .
+isch:year a owl:DatatypeProperty ; rdfs:domain isch:Publication ; rdfs:range xsd:integer ; rdfs:label "jaar"@nl .
+isch:kind a owl:DatatypeProperty ; rdfs:label "soort"@nl .
+isch:authorName a owl:ObjectProperty ; rdfs:domain isch:Publication ; rdfs:range isch:AuthorName ; rdfs:label "auteursnaam"@nl .
+isch:retrievedOn a owl:DatatypeProperty ; rdfs:domain isch:Publication ; rdfs:range xsd:date ; rdfs:label "opgehaald op"@nl .
+isch:sourceSha256 a owl:DatatypeProperty ; rdfs:domain isch:Publication ; rdfs:range xsd:string ; rdfs:label "hash van het bronrecord"@nl .
+isch:fullTextSha256 a owl:DatatypeProperty ; rdfs:domain isch:Publication ; rdfs:range xsd:string ; rdfs:label "hash van de gelezen PDF"@nl .
+isch:pageCount a owl:DatatypeProperty ; rdfs:domain isch:Publication ; rdfs:range xsd:integer ; rdfs:label "aantal pagina's"@nl .
+
+isch:position a owl:DatatypeProperty ; rdfs:domain idoc:Section ; rdfs:range xsd:integer ; rdfs:label "volgorde in het document"@nl .
+isch:inSection a owl:ObjectProperty ; rdfs:range idoc:Section ; rdfs:label "staat in hoofdstuk"@nl ;
+  rdfs:comment "Het hoofdstuk waar de pagina van de vindplaats in valt. Volgt uit de opbouw van het document, niet uit de inhoud."@nl .
+
+# ---- Eigenschappen van uitspraken en beoordelingen
+isch:quotation a owl:DatatypeProperty ; rdfs:label "letterlijk citaat"@nl .
+isch:page a owl:DatatypeProperty ; rdfs:range xsd:integer ; rdfs:label "pagina in de PDF (0 = samenvatting)"@nl .
+isch:hedged a owl:DatatypeProperty ; rdfs:domain isch:Claim ; rdfs:range xsd:boolean ; rdfs:label "voorzichtig geformuleerd"@nl .
+isch:quantified a owl:DatatypeProperty ; rdfs:domain isch:Claim ; rdfs:range xsd:boolean ; rdfs:label "bevat een getal"@nl .
+isch:foundBy a owl:DatatypeProperty ; rdfs:label "gevonden door (machine, redactie)"@nl .
+isch:strength a owl:DatatypeProperty ; rdfs:domain isch:Assessment ; rdfs:range xsd:integer ; rdfs:label "kracht (1 zwak, 2 matig, 3 sterk)"@nl .
+isch:independenceGroup a owl:DatatypeProperty ; rdfs:domain isch:Assessment ; rdfs:range xsd:string ; rdfs:label "onafhankelijke groep"@nl ;
+  rdfs:comment "Beoordelingen met dezelfde groep komen uit dezelfde bron of hetzelfde rekenmodel; per kant telt alleen de sterkste."@nl .
+isch:counts a owl:DatatypeProperty ; rdfs:domain isch:Assessment ; rdfs:range xsd:boolean ; rdfs:label "telt mee in de weging"@nl .
+isch:caveat a owl:DatatypeProperty ; rdfs:domain isch:Assessment ; rdfs:label "kanttekening"@nl .
+isch:theme a owl:DatatypeProperty ; rdfs:label "thema"@nl .
+isch:summary a owl:DatatypeProperty ; rdfs:label "in het kort"@nl .
+
+# ---- Effectketen
+isch:partOf a owl:ObjectProperty ; rdfs:range isch:EffectChain ; rdfs:label "onderdeel van"@nl .
+isch:cause a owl:ObjectProperty ; rdfs:domain isch:Hypothesis ; rdfs:range isch:Measure ; rdfs:label "oorzaak"@nl .
+isch:effect a owl:ObjectProperty ; rdfs:range isch:Effect ; rdfs:label "effect"@nl .
+isch:rival a owl:DatatypeProperty ; rdfs:domain isch:Hypothesis ; rdfs:range xsd:boolean ; rdfs:label "andere verklaring"@nl .
+isch:dependsOn a owl:ObjectProperty ; rdfs:label "rust op"@nl .
+isch:testedBy a owl:ObjectProperty ; rdfs:range isch:Proposition ; rdfs:label "getoetst met stelling"@nl .
+isch:value a owl:DatatypeProperty ; rdfs:domain isch:Observation ; rdfs:range xsd:double ; rdfs:label "waarde"@nl .
+isch:modelled a owl:DatatypeProperty ; rdfs:domain isch:Observation ; rdfs:range xsd:boolean ; rdfs:label "uitkomst van een model, geen meting"@nl .
+
+# ---- Uitgelezen door Indentia Lexicon: begrippen en metadata
+isch:TermDescription a owl:Class ; rdfs:subClassOf prov:Entity ; rdfs:label "begrip in een rapport"@nl, "term description"@en ;
+  rdfs:comment "Wat één rapport over een begrip zegt: het citaat met vindplaats, en apart daarvan de omschrijving die een taalmodel schreef."@nl .
+isch:MetadataReading a owl:Class ; rdfs:subClassOf prov:Entity ; rdfs:label "gelezen metadataveld"@nl, "metadata reading"@en ;
+  rdfs:comment "Een veld zoals het in het document staat. Het vervangt de catalogusgegevens van de publicatie niet."@nl .
+isch:describedIn a owl:ObjectProperty ; rdfs:domain skos:Concept ; rdfs:range isch:TermDescription ; rdfs:label "beschreven in"@nl .
+isch:abbreviation a owl:DatatypeProperty ; rdfs:domain skos:Concept ; rdfs:label "afkorting"@nl .
+isch:defining a owl:DatatypeProperty ; rdfs:domain isch:TermDescription ; rdfs:range xsd:boolean ; rdfs:label "het citaat zegt zelf wat het begrip is"@nl .
+isch:occurrences a owl:DatatypeProperty ; rdfs:domain isch:TermDescription ; rdfs:range xsd:integer ; rdfs:label "aantal keer genoemd in het rapport"@nl .
+isch:generatedDescription a owl:DatatypeProperty ; rdfs:domain isch:TermDescription ; rdfs:label "omschrijving door een taalmodel"@nl ;
+  rdfs:comment "Geschreven door het model op grond van de tekst. Geen definitie van het rapport."@nl .
+isch:field a owl:DatatypeProperty ; rdfs:domain isch:MetadataReading ; rdfs:range xsd:string ; rdfs:label "veld"@nl .
+isch:reading a owl:DatatypeProperty ; rdfs:domain isch:MetadataReading ; rdfs:label "gelezen waarde"@nl .
+isch:verbatim a owl:DatatypeProperty ; rdfs:domain isch:MetadataReading ; rdfs:range xsd:boolean ; rdfs:label "staat letterlijk op de pagina"@nl .
+isch:selfReportedConfidence a owl:DatatypeProperty ; rdfs:domain isch:MetadataReading ; rdfs:range xsd:double ; rdfs:label "zekerheid volgens het model zelf"@nl ;
+  rdfs:comment "Door het taalmodel opgegeven, niet gemeten."@nl .
+isch:comparedWithCatalogue a owl:DatatypeProperty ; rdfs:domain isch:MetadataReading ; rdfs:label "vergeleken met de site van het instituut (gelijk, vollediger, anders, alleen-document)"@nl .
+isch:catalogueValue a owl:DatatypeProperty ; rdfs:domain isch:MetadataReading ; rdfs:label "waarde op de site van het instituut"@nl .
