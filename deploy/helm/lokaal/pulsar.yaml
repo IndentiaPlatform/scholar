@@ -84,3 +84,158 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from: [{podSelector: {}}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulsarconsole
+data:
+  nginx.conf: |
+    worker_processes 1;
+    error_log /dev/stderr warn;
+    pid /tmp/nginx.pid;
+    events { worker_connections 256; }
+    # Keycloak noemt zich http://localhost:8481, want zo bereikt uw browser hem. Hiermee klopt dat adres ook in deze pod.
+    stream {
+      server { listen 127.0.0.1:8481; proxy_pass keycloak:8080; }
+    }
+    http {
+      include /etc/nginx/mime.types;
+      default_type application/octet-stream;
+      access_log off;
+      client_body_temp_path /tmp/body; proxy_temp_path /tmp/proxy; fastcgi_temp_path /tmp/fastcgi; uwsgi_temp_path /tmp/uwsgi; scgi_temp_path /tmp/scgi;
+      map $http_upgrade $verbinding { default upgrade; '' close; }
+      # Cookies gelden op localhost voor alle poorten samen: de browser stuurt ook die van Scholar en Aanvoer mee. Samen is dat
+      # meer dan nginx standaard aanneemt. De API leest alleen zijn eigen cookie, dus alleen die gaat door.
+      large_client_header_buffers 8 64k;
+      map $cookie_pulsar_console_session $eigen_cookie { "" ""; default "pulsar_console_session=$cookie_pulsar_console_session"; }
+      server {
+        listen 8080;
+        root /usr/share/nginx/html;
+        location /api/ {
+          proxy_pass http://127.0.0.1:8000;
+          proxy_http_version 1.1;
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection $verbinding;
+          proxy_set_header Host $http_host;
+          proxy_set_header Cookie $eigen_cookie;
+          proxy_set_header X-Forwarded-For $remote_addr;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_read_timeout 1h;
+        }
+        location / { try_files $uri $uri/ /index.html; }
+      }
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulsarconsole-omgeving
+data:
+  APP_ENV: production
+  LOG_LEVEL: WARNING
+  WORKERS: "1"
+  HOME: /tmp
+  # Pulsar Console bewaart zijn gegevens in de IndentiaDB van Scholar, in eigen grafen.
+  INDENTIADB_URL: http://scholar-graphdb:7001
+  PULSAR_ADMIN_URL: http://pulsar:8080
+  PULSAR_SERVICE_URL: pulsar://pulsar:6650
+  PULSAR_CLUSTER: standalone
+  PULSAR_AUTO_PROVISION: "true"
+  CORS_ORIGINS: http://localhost:8482
+  # Aanmelden met een account van de proef. Zonder dat staat Pulsar Console open voor iedereen op uw netwerk.
+  OIDC_ENABLED: "true"
+  OIDC_ISSUER_URL: http://localhost:8481/realms/scholar
+  OIDC_CLIENT_ID: pulsarconsole
+  OIDC_USE_PKCE: "true"
+  OIDC_DEFAULT_ROLE: superuser
+  # Alleen omdat het adres http://localhost is.
+  SESSION_COOKIE_SECURE: "false"
+---
+# De webpagina en de API in een pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pulsarconsole
+  labels: {app.kubernetes.io/name: pulsarconsole}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: pulsarconsole}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: pulsarconsole}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: web
+          image: ghcr.io/indentiaplatform/pulsarconsole-web:2.2.0
+          command: [nginx, -g, "daemon off;", -c, /etc/scholar/nginx.conf]
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          securityContext: &dicht
+            runAsUser: 101
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: conf, mountPath: /etc/scholar, readOnly: true}
+        - name: api
+          image: ghcr.io/indentiaplatform/pulsarconsole-api:2.2.0
+          args: [uvicorn, "app.main:app", --host, 127.0.0.1, --port, "8000"]
+          envFrom:
+            - configMapRef: {name: pulsarconsole-omgeving}
+          env:
+            - name: INDENTIADB_TOKEN
+              valueFrom: {secretKeyRef: {name: scholar-graphdb-tokens, key: console}}
+            - name: ENCRYPTION_KEY
+              valueFrom: {secretKeyRef: {name: scholar-pulsar, key: encryptie}}
+            - name: SECRET_KEY
+              valueFrom: {secretKeyRef: {name: scholar-pulsar, key: sessie}}
+            - name: JWT_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: scholar-pulsar, key: jwt}}
+          startupProbe:
+            exec: &leeft {command: [python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=10)"]}
+            periodSeconds: 5
+            timeoutSeconds: 20
+            failureThreshold: 60
+          readinessProbe:
+            exec: *leeft
+            periodSeconds: 30
+            timeoutSeconds: 20
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {memory: 768Mi}
+          securityContext:
+            <<: *dicht
+            runAsUser: 1000
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: conf
+          configMap: {name: pulsarconsole}
+        - name: tmp
+          emptyDir: {}
+---
+# Docker Desktop zet een LoadBalancer op localhost.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pulsarconsole
+  labels: {app.kubernetes.io/name: pulsarconsole}
+spec:
+  type: LoadBalancer
+  selector: {app.kubernetes.io/name: pulsarconsole}
+  ports:
+    - {name: http, port: 8482, targetPort: http}

@@ -18,18 +18,26 @@ Zoeken en lezen in de publicaties van TNO, MARIN en NLR, met een wiki waarin ond
 ## Images
 
 Voor amd64 en arm64, op `ghcr.io/indentiaplatform`: `scholar-frontend`, `scholar-wiki`, `scholar-ingest`, `scholar-aanvoer`,
-`indentiadb-community` en `sparql-proxy`.
+`indentiadb-community`, `sparql-proxy`, `pulsarconsole-api` en `pulsarconsole-web` (Pulsar Console
+2.2.0).
 
 ## Proberen op Docker Desktop
 
 Zet Kubernetes aan in Docker Desktop en installeer `kubectl` en `helm`.
 
 ```sh
-sh deploy/helm/lokaal/start.sh       # Scholar en de wiki op http://localhost:8480
-sh deploy/helm/lokaal/pulsar.sh      # daarbij Pulsar en Aanvoer op http://localhost:8483
+sh deploy/helm/lokaal/pulsar.sh      # alles: Scholar, de wiki, Pulsar, Pulsar Console en Aanvoer
 ```
 
-`start.sh` zegt aan het eind hoe u het wachtwoord van een account opvraagt. Zoek in Aanvoer een rapport en kies Versturen; na het
+| Wat | Adres |
+|---|---|
+| Scholar en de wiki | http://localhost:8480 |
+| Pulsar Console 2.2 | http://localhost:8482 |
+| Aanvoer | http://localhost:8483 |
+
+Keycloak voor het aanmelden staat op poort 8481. Alleen Scholar en de wiki, zonder Pulsar: `sh deploy/helm/lokaal/start.sh`.
+
+Het script zegt aan het eind hoe u het wachtwoord van een account opvraagt. Zoek in Aanvoer een rapport en kies Versturen; na het
 omzetten staat de tekst bij de publicatie in Scholar. Aanvoer heeft daarvoor internet nodig.
 
 ## In een eigen cluster

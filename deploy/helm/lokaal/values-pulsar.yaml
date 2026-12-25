@@ -8,3 +8,24 @@ ingest:
     topics: ["persistent://public/default/silver-ready", "persistent://public/default/partial-updates"]
   # Voor de proef: een document dat dichtgaat, is er meteen weer als het opengaat.
   keepClosed: 500
+
+# De leesrol van Scholar ziet ook de gegevens van Pulsar Console; daarom staan de vrije SPARQL-vragen dan uit.
+extraEnv:
+  - {name: SCHOLAR_GRAAF_GEDEELD, value: "1"}
+
+# Pulsar Console (pulsar.yaml) bewaart zijn gegevens in dezelfde IndentiaDB als Scholar, met een eigen token.
+graphdb:
+  auth:
+    serviceTokens:
+      - {name: admin, subject: scholar-admin, roles: [admin], tenant: "{{ .Values.global.tenant }}"}
+      - {name: lezer, subject: scholar-lezer, roles: [reader], tenant: "{{ .Values.global.tenant }}"}
+      - {name: console, subject: pulsarconsole, roles: [writer], tenant: "{{ .Values.global.tenant }}"}
+  networkPolicy:
+    from:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: scholar
+            app.kubernetes.io/instance: "{{ .Release.Name }}"
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: pulsarconsole

@@ -96,7 +96,7 @@ Staat het adres (`url`) van een document ook bij een publicatie in de vaste verz
 
 ## Proberen op uw eigen machine
 
-`deploy/helm/lokaal/pulsar.sh` zet naast Scholar een Pulsar en de webapp Aanvoer neer, en laat
+`deploy/helm/lokaal/pulsar.sh` zet Scholar neer met een Pulsar, Pulsar Console en de webapp Aanvoer, en laat
 Scholar de topics `silver-ready` en `partial-updates` in `persistent://public/default` lezen. `stub.sh` zet er echte publicaties van scholar.indentia.ai op,
 alleen die met een CC BY- of CC0-licentie, plus één verzonnen besloten document dat Scholar hoort te weigeren.
 
@@ -108,3 +108,13 @@ sh deploy/helm/lokaal/stub.sh --dicht tno-1032276                # alleen de rec
 sh deploy/helm/lokaal/stub.sh --open tno-1032276 besloten-proef  # en is er weer, met het verzonnen document erbij
 sh deploy/helm/lokaal/stub.sh --titel tno-1032276 "Anders"       # alleen de metadata
 ```
+
+Pulsar Console staat op <http://localhost:8482>; u meldt zich aan met een proefaccount. Anderen hebben Pulsar Console niet nodig:
+de chart leest elke Pulsar die er al is.
+
+Pulsar Console 2.2 bewaart zijn gegevens in IndentiaDB, in dezelfde databank als Scholar, met een eigen token. IndentiaDB Community
+kan de leesrol niet tot bepaalde grafen beperken. Daarom staan de vrije SPARQL-vragen van Scholar dan uit, ook voor de assistent
+(`SCHOLAR_GRAAF_GEDEELD=1`); de RDF-bladeraar toont alleen de grafen van Scholar. Het token van de Console mag in de hele databank
+schrijven. Had u de proef al met versie 1, dan begint de Console leeg en blijft het
+oude volume `pulsarconsole-data` staan tot u het weggooit (`kubectl -n scholar delete pvc pulsarconsole-data`). De berichten in
+Pulsar blijven bewaard.
