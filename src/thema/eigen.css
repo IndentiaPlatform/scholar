@@ -266,7 +266,7 @@
 .vgl-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; } .vgl-filter input, .vgl-filter select { min-height: 36px; border: 1px solid var(--rand-sterk); border-radius: 8px; background: transparent; color: var(--cine-fg); padding: 6px 10px; font-size: 14px; } .vgl-filter input { flex: 1; min-width: 200px; }
 .vgl-twee { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; } .vgl-antwoord { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.6; }
 .vgl-zelfde { margin-bottom: 16px; max-width: 80ch; font-size: 14.5px; line-height: 1.6; color: var(--cine-fg-2); } .vgl-zelfde b { color: var(--cine-fg); }
-.vgl-duels { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.vgl-duels { display: grid; grid-template-columns: repeat(auto-fit, minmax(188px, 1fr)); gap: 12px; }
 .vgl-duel { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--cine-line); border-top: 3px solid var(--rand-sterk); border-radius: 10px; } .vgl-duel[data-wie=idb] { border-top-color: var(--r1); } .vgl-duel[data-wie=es] { border-top-color: var(--cine-fg-2); }
 .vgl-duel h3 { font-size: 13.5px; font-weight: 600; color: var(--cine-fg); } .vgl-duel p { font-size: 12.5px; color: var(--cine-fg-3); }
 .vgl-duel-rij { display: grid; grid-template-columns: 1fr auto; align-items: baseline; row-gap: 3px; font-size: 13px; color: var(--cine-fg-2); } .vgl-duel-rij b { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--cine-fg); } .vgl-duel-rij i { grid-column: 1 / -1; height: 9px; border-radius: 4px; background: var(--rand-sterk); } .vgl-duel-rij i.wij { background: var(--r1); }

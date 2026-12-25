@@ -7,6 +7,9 @@ CONTEXT=${CONTEXT:-docker-desktop} NS=scholar
 hier=$(cd "$(dirname "$0")" && pwd)
 k() { kubectl --context "$CONTEXT" --namespace "$NS" "$@"; }
 
+# Op een schone machine bestaat de namespace nog niet: start.sh komt pas na Pulsar.
+kubectl --context "$CONTEXT" get namespace "$NS" >/dev/null 2>&1 || kubectl --context "$CONTEXT" create namespace "$NS"
+
 if ! k get secret scholar-pulsar >/dev/null 2>&1; then
   map=$(mktemp -d); trap 'rm -rf "$map"' EXIT
   for naam in encryptie sessie jwt; do (umask 077; openssl rand -hex 24 | tr -d '\n' > "$map/$naam"); done
