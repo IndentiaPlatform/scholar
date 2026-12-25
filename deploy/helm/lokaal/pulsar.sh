@@ -9,6 +9,8 @@ k() { kubectl --context "$CONTEXT" --namespace "$NS" "$@"; }
 
 # Op een schone machine bestaat de namespace nog niet: start.sh komt pas na Pulsar.
 kubectl --context "$CONTEXT" get namespace "$NS" >/dev/null 2>&1 || kubectl --context "$CONTEXT" create namespace "$NS"
+# Draait Zarf in dit cluster, dan herschrijft het anders de namen van de images naar zijn eigen register.
+kubectl --context "$CONTEXT" label namespace "$NS" zarf.dev/agent=ignore --overwrite >/dev/null
 
 if ! k get secret scholar-pulsar >/dev/null 2>&1; then
   map=$(mktemp -d); trap 'rm -rf "$map"' EXIT

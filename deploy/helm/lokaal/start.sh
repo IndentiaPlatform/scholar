@@ -9,6 +9,8 @@ k() { kubectl --context "$CONTEXT" --namespace "$NS" "$@"; }
 toeval() { openssl rand -hex "$1"; }
 
 kubectl --context "$CONTEXT" get namespace "$NS" >/dev/null 2>&1 || kubectl --context "$CONTEXT" create namespace "$NS"
+# Draait Zarf in dit cluster, dan herschrijft het anders de namen van de images naar zijn eigen register.
+kubectl --context "$CONTEXT" label namespace "$NS" zarf.dev/agent=ignore --overwrite >/dev/null
 
 # Via een bestand in een eigen map en niet als argument: argumenten zijn voor elk proces te lezen.
 if ! k get secret scholar-proef >/dev/null 2>&1; then
