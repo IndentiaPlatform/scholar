@@ -10,7 +10,7 @@ import { NS, PREFIXEN } from './rdf.ts';
 
 type Cel = { type: string; value: unknown; 'xml:lang'?: string; datatype?: string };
 export interface SparqlUitkomst { soort: 'tabel' | 'ja-nee' | 'graaf'; kolommen: string[]; rijen: Record<string, Cel>[]; antwoord?: boolean; tekst?: string; afgekapt: boolean; ms: number }
-export interface GraafOpties { url?: string; tokenMap?: string; fetch?: typeof fetch }
+export interface GraafOpties { url?: string; tokenMap?: string; fetch?: typeof fetch; /** Een andere toepassing bewaart haar gegevens in dezelfde databank. */ gedeeld?: boolean }
 const MAX_RIJEN = 500;
 
 /** Laat alleen leesvragen door. Tekst, IRI's en commentaar tellen niet mee bij het zoeken naar sleutelwoorden. */
@@ -27,11 +27,12 @@ export class Graaf {
   readonly #url?: string;
   readonly #map?: string;
   readonly #fetch: typeof fetch;
+  readonly #gedeeld: boolean;
   /** Het model verandert niet zolang het proces draait. */
   model?: Promise<unknown>; vormen?: Promise<unknown>;
   status: GraafStatus = { staat: 'uit', melding: 'Er is geen graaf ingesteld.', triples: 0, werken: 0, stellingen: 0, bewijs: 0 };
   constructor(o: GraafOpties) {
-    this.#url = o.url?.replace(/\/$/, ''); this.#map = o.tokenMap; this.#fetch = o.fetch ?? fetch;
+    this.#url = o.url?.replace(/\/$/, ''); this.#map = o.tokenMap; this.#fetch = o.fetch ?? fetch; this.#gedeeld = o.gedeeld === true;
     if (this.#url) this.status = { ...this.status, staat: 'laden', melding: 'De graaf wordt gevuld.' };
   }
   #token(naam: 'admin' | 'lezer'): string { return readFileSync(join(this.#map ?? '', naam), 'utf8').trim(); }
@@ -110,6 +111,8 @@ export class Graaf {
   }
 
   async sparql(q: string): Promise<SparqlUitkomst> {
+    // De leesrol ziet alle grafen, en de databank kan dat niet per graaf afschermen. Een vrije vraag zou bij de ander meelezen.
+    if (this.#gedeeld) throw new HttpError(403, 'geweigerd', 'Vrije vragen aan de graaf staan hier uit: de databank wordt gedeeld met een andere toepassing.');
     const soort = leesvraag(q), t0 = Date.now();
     if (this.status.staat !== 'gereed') throw this.#nietGereed();
     const ontbreekt = Object.entries(NS).filter(([p]) => new RegExp(`(?<![\\w<])${p}:`).test(q) && !new RegExp(`PREFIX\\s+${p}:`, 'i').test(q)).map(([p, i]) => `PREFIX ${p}: <${i}>`).join('\n');

@@ -10,12 +10,12 @@ import { keur, MAX_TEKST, TAALNAAM, type Taal } from '../shared/taal.ts';
 import type { Begrip, Vertaling } from '../shared/types.ts';
 import type { Gegevens } from './gegevens.ts';
 import { HttpError, ongeldig } from './http.ts';
-import { chat, jsonUit, Stuk } from './model.ts';
+import { chat, jsonUit, MODEL, Stuk } from './model.ts';
 import { plat } from './tekst.ts';
 
 export interface VertaalConfig { url: string; sleutel: string; modellen: string[]; tekensPerUur: number; tegelijk: number; fetch?: typeof fetch }
 export function vertaalConfig(env: NodeJS.ProcessEnv, llm: { url: string; sleutel: string; model: string }): VertaalConfig {
-  return { url: llm.url, sleutel: llm.sleutel, modellen: [...new Set([env.SCHOLAR_VERTAAL_MODEL?.trim() || 'deepseek/deepseek-v4.1-flash-1214', llm.model])], tekensPerUur: Number(env.SCHOLAR_VERTAAL_PER_UUR) || 600_000, tegelijk: 8 };
+  return { url: llm.url, sleutel: llm.sleutel, modellen: [...new Set([env.SCHOLAR_VERTAAL_MODEL?.trim() || MODEL, llm.model])], tekensPerUur: Number(env.SCHOLAR_VERTAAL_PER_UUR) || 600_000, tegelijk: 8 };
 }
 const MAX_TEKSTEN = 80, MAX_SAMEN = 40_000, DEEL = 6000, GEHEUGEN = 20_000;
 const sleutel = (naar: Taal, t: string) => createHash('sha256').update(`${naar}\n${t}`).digest('base64url').slice(0, 27);

@@ -4,7 +4,7 @@
 // Alles hier mag uitvallen. Zonder index of zonder vectormodel zoekt de assistent op woorden, zoals voorheen.
 import { gunzipSync } from 'node:zlib';
 import type { Gegevens } from './gegevens.ts';
-import { metTweede, type ModelToegang, vraagJson } from './model.ts';
+import { metTweede, MODEL, type ModelToegang, vraagJson } from './model.ts';
 import { besten, Vectoren, verweef, WOORDGEWICHT, Woorden, zoekwoorden } from './vinder.ts';
 
 interface Bestand { naam: string; bytes: number; sha256: string }
@@ -16,7 +16,7 @@ export interface Vondsten { passages: Passage[]; /** 'woorden' als het vectormod
 export interface PassageConfig extends ModelToegang { model: string; vector: string; rerank?: string }
 
 export function passageConfig(env: NodeJS.ProcessEnv, llm: { url: string; sleutel: string }): PassageConfig {
-  return { url: llm.url, sleutel: llm.sleutel, model: env.SCHOLAR_SNEL_MODEL?.trim() || 'deepseek/deepseek-v4.1-flash-1214', vector: env.SCHOLAR_VECTOR_MODEL?.trim() ?? 'embed-query', ...(env.SCHOLAR_RERANK_MODEL?.trim() ? { rerank: env.SCHOLAR_RERANK_MODEL.trim() } : {}) };
+  return { url: llm.url, sleutel: llm.sleutel, model: env.SCHOLAR_SNEL_MODEL?.trim() || MODEL, vector: env.SCHOLAR_VECTOR_MODEL?.trim() ?? 'embed-query', ...(env.SCHOLAR_RERANK_MODEL?.trim() ? { rerank: env.SCHOLAR_RERANK_MODEL.trim() } : {}) };
 }
 
 /** Een model op één eigen GPU heeft dit nodig als er meer vragen tegelijk lopen. Lukt het niet, dan zoekt Scholar op de vraag zelf. */

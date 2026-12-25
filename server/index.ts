@@ -37,7 +37,7 @@ zetLogGeheim(readFileSync(join(data, 'csrf.key')));
 if (ingestPoort && llm.sleutel && env('SCHOLAR_LLM_EIGEN', '') !== '1') throw new Error('Documenten van de berichtenbus mogen niet naar een taalmodel buiten de organisatie. Zet SCHOLAR_LLM_EIGEN=1 als het model van uzelf is, of laat het taalmodel weg.');
 if (ingestPoort && openbaar && env('INGEST_RECHTEN', '') === 'alles') throw new Error('INGEST_RECHTEN=alles kan niet als iedereen zonder aanmelden mag lezen.');
 const logboek = new Logboek(data), bieb = new Bibliotheken(data);
-const graaf = new Graaf({ url: process.env.IG_URL?.trim(), tokenMap: env('IG_TOKEN_DIR', join(wortel, 'data/local/ig/tokens')) });
+const graaf = new Graaf({ url: process.env.IG_URL?.trim(), tokenMap: env('IG_TOKEN_DIR', join(wortel, 'data/local/ig/tokens')), gedeeld: env('SCHOLAR_GRAAF_GEDEELD', '') === '1' });
 const reserve = { url: llm.url, sleutel: llm.sleutel, model: llm.modellen.at(-1)! }, uitlezer = new Uitlezer(data, lexiconConfig(process.env), bekendeTermen(gegevens.u.termen));
 const documenten = new Documenten(JSON.parse(readFileSync(join(wortel, 'dataset/documenten.json'), 'utf8')).documenten, documentenBron(process.env));
 gegevens.documenten = documenten.per;

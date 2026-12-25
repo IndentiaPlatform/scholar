@@ -96,13 +96,11 @@ Staat het adres (`url`) van een document ook bij een publicatie in de vaste verz
 
 ## Proberen op uw eigen machine
 
-`deploy/helm/lokaal/pulsar.sh` zet naast de zelfstandige Scholar (docs/standalone.md) een Pulsar en Pulsar Console neer, en laat
+`deploy/helm/lokaal/pulsar.sh` zet naast Scholar een Pulsar en de webapp Aanvoer neer, en laat
 Scholar de topics `silver-ready` en `partial-updates` in `persistent://public/default` lezen. `stub.sh` zet er echte publicaties van scholar.indentia.ai op,
 alleen die met een CC BY- of CC0-licentie, plus één verzonnen besloten document dat Scholar hoort te weigeren.
 
 ```sh
-sh deploy/helm/lokaal/beelden.sh ingest
-sh deploy/helm/lokaal/beelden.sh pulsarconsole   # PULSARCONSOLE=<checkout van pulsarconsole>
 sh deploy/helm/lokaal/pulsar.sh
 sh deploy/helm/lokaal/stub.sh --aantal 40
 sh deploy/helm/lokaal/stub.sh --weg tno-1032279                  # een grafsteen
@@ -110,6 +108,3 @@ sh deploy/helm/lokaal/stub.sh --dicht tno-1032276                # alleen de rec
 sh deploy/helm/lokaal/stub.sh --open tno-1032276 besloten-proef  # en is er weer, met het verzonnen document erbij
 sh deploy/helm/lokaal/stub.sh --titel tno-1032276 "Anders"       # alleen de metadata
 ```
-
-Pulsar Console staat op <http://localhost:8482>; u meldt zich aan met een proefaccount. Anderen hebben Pulsar Console niet nodig:
-de chart leest elke Pulsar die er al is.

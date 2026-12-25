@@ -17,7 +17,7 @@ import { HttpError, onbekend, ongeldig } from './http.ts';
 import { zonderCodes } from './documenten.ts';
 import { leesDocument } from './kernpunten.ts';
 import { Klussen } from './klus.ts';
-import { Poort, vraagJson, type ModelToegang } from './model.ts';
+import { MODEL, Poort, vraagJson, type ModelToegang } from './model.ts';
 import { tokens } from './tekst.ts';
 
 export const kaalTekst = (s: string) => s.normalize('NFKD').toLowerCase().replace(/&(?:amp|lt|gt);/g, ' ').replace(/[^\p{L}\p{N}]+/gu, '');
@@ -104,7 +104,7 @@ export const OPDRACHT_NAKIJKEN = [
 
 export interface SamenConfig extends ModelToegang { modellen: string[]; perUur: number; tegelijk: number }
 export function samenConfig(env: NodeJS.ProcessEnv, llm: { url: string; sleutel: string; model: string }): SamenConfig {
-  return { url: llm.url, sleutel: llm.sleutel, modellen: [...new Set([env.SCHOLAR_SAMENVAT_MODEL?.trim() || 'deepseek/deepseek-v4.1-flash-1214', llm.model])], perUur: Number(env.SCHOLAR_SAMENVAT_PER_UUR) || 60, tegelijk: 8 };
+  return { url: llm.url, sleutel: llm.sleutel, modellen: [...new Set([env.SCHOLAR_SAMENVAT_MODEL?.trim() || MODEL, llm.model])], perUur: Number(env.SCHOLAR_SAMENVAT_PER_UUR) || 60, tegelijk: 8 };
 }
 export interface Kernpunten { model: string; punten: Record<string, Kernpunt[]>; samenvattingen: Record<string, Samenvatting> }
 export const leesKernpunten = (pad: string): Kernpunten => (existsSync(pad) ? (JSON.parse(zonderCodes(gunzipSync(readFileSync(pad)).toString('utf8'))) as Kernpunten) : { model: '', punten: {}, samenvattingen: {} });

@@ -1,4 +1,4 @@
-# Build context of the Scholar image. tests/ stays in: the image build runs the unit tests.
+# Build context of the Scholar image. The unit tests run in CI, not in the image build.
 .git
 .gitignore
 .gitleaks.toml

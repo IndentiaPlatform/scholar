@@ -39,8 +39,8 @@ RUN set -eu; \
 FROM ${NODE_IMAGE} AS runtime
 ARG DEBIAN_MIRROR=http://deb.debian.org/debian
 ARG DEBIAN_SECURITY_MIRROR=http://deb.debian.org/debian-security
-# CI passes the pipeline id: the upgrade layer must not come from a build cache,
-# or Debian fixes are missed and the Trivy gate fails.
+# CI passes the date: the upgrade layer comes from the build cache for at most a day,
+# so Debian fixes are picked up the next day at the latest (the Trivy gate fails on older ones).
 ARG APT_REFRESH=local
 LABEL org.opencontainers.image.title="Indentia Scholar" \
       org.opencontainers.image.description="Publications of TNO, MARIN and NLR with claims, weighed evidence and effect chains" \
@@ -61,16 +61,16 @@ RUN echo "apt refresh: ${APT_REFRESH}" \
     && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
        /usr/local/bin/pnpm /usr/local/bin/pnpx /usr/local/bin/yarn /usr/local/bin/yarnpkg
 WORKDIR /app
-COPY --from=build /app/package.json ./package.json
-COPY --from=build /app/server ./server
-COPY --from=build /app/shared ./shared
-COPY --from=build /runtime/assistent ./assistent
-COPY --from=build /app/ontologie ./ontologie
-COPY --from=build /app/dataset ./dataset
-COPY --from=build /app/dist ./dist
+# --chmod here instead of a RUN chmod afterwards: that would store every file a second time.
+COPY --from=build --chmod=0755 /app/package.json ./package.json
+COPY --from=build --chmod=0755 /app/server ./server
+COPY --from=build --chmod=0755 /app/shared ./shared
+COPY --from=build --chmod=0755 /runtime/assistent ./assistent
+COPY --from=build --chmod=0755 /app/ontologie ./ontologie
+COPY --from=build --chmod=0755 /app/dataset ./dataset
+COPY --from=build --chmod=0755 /app/dist ./dist
 # Only /app/data is writable: group 0 + g=u for an arbitrary OpenShift UID. A volume is mounted there.
-RUN chmod -R a+rX /app/package.json /app/server /app/shared /app/assistent /app/ontologie /app/dataset /app/dist \
-    && mkdir -p /app/data && chgrp -R 0 /app/data && chmod -R g=u /app/data
+RUN mkdir -p /app/data && chgrp -R 0 /app/data && chmod -R g=u /app/data
 ARG APP_BASE_PATH=/scholar
 ARG IMAGE_VERSION=local
 ENV NODE_ENV=production \

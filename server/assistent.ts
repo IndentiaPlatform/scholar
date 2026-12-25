@@ -16,6 +16,7 @@ import type { Gegevens } from './gegevens.ts';
 import { tabelUit, verwijzing, werkVan, type OpenDocument, type Werkruimte } from './gereedschap.ts';
 import { Gesprekken, type Persoon } from './gesprekken.ts';
 import type { Graaf } from './graaf.ts';
+import { MODEL, RESERVE } from './model.ts';
 import type { Passages } from './passages.ts';
 import { telNiveaus } from '../shared/zekerheid.ts';
 import { actorVelden, meet, meld as meldLog, span, tel, vraagHmac } from './log.ts';
@@ -46,13 +47,12 @@ export interface AssistentDeps {
 }
 interface Loop { wie: string; /** Netwerkadres (hash) van een bezoeker. */ adres?: string; gebeurtenissen: Gebeurtenis[]; luisteraars: Set<() => void>; stop: AbortController; klaar: boolean }
 
-const SNEL = 'deepseek/deepseek-v4.1-flash-1214';
 const lijst = (t: string | undefined): string[] | undefined => { const l = t?.split(',').map(x => x.trim()).filter(Boolean); return l?.length ? l : undefined; };
 export function assistentConfig(env: NodeJS.ProcessEnv): AssistentConfig {
   const sleutel = env.SCHOLAR_LLM_KEY?.trim() ?? '';
   return {
     url: (env.SCHOLAR_LLM_URL?.trim() || 'http://localhost:4000/v1').replace(/\/$/, ''), sleutel: sleutel.startsWith('bws://') ? '' : sleutel,
-    modellen: lijst(env.SCHOLAR_LLM_MODEL) ?? [SNEL, 'agent'], nakijkers: lijst(env.SCHOLAR_NAKIJK_MODEL) ?? [SNEL, 'agent'],
+    modellen: lijst(env.SCHOLAR_LLM_MODEL) ?? [MODEL, RESERVE], nakijkers: lijst(env.SCHOLAR_NAKIJK_MODEL) ?? [MODEL, RESERVE],
     iss: env.OIDC_ISSUER?.trim() || 'https://auth.indentia.ai', perUur: Number(env.SCHOLAR_LLM_PER_UUR) || 40, tegelijk: Number(env.SCHOLAR_LLM_TEGELIJK) || 6, maxMs: 6 * 60_000,
   };
 }

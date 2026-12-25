@@ -1,6 +1,8 @@
 // Eén aanroep van een taalmodel (AgentGateway, LiteLLM, vLLM of een ander eindpunt met de API van OpenAI) met een JSON-antwoord, voor vertalen en samenvatten. Zonder nadenken vooraf: dat
 // maakt het antwoord veel sneller en deze taken worden daarna door de computer nagerekend.
 export interface ModelToegang { url: string; sleutel: string; fetch?: typeof fetch }
+/** Zonder instelling vraagt Scholar uw eindpunt om het model `default`. Kies het uwe met SCHOLAR_LLM_MODEL. */
+export const MODEL = 'default', RESERVE = 'default';
 /** Het eindpunt of de verbinding faalt, niet de tekst. */
 export class Stuk extends Error {}
 
