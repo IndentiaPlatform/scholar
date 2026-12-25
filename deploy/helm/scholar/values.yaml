@@ -271,7 +271,7 @@ wiki:
     image:
       registry: docker.io
       repository: openpolicyagent/opa
-      tag: 0.72.0-static
+      tag: 1.4.0-static
       digest: ""
   decision:
     image:

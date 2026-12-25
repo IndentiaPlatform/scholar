@@ -172,6 +172,28 @@ spec:
       securityContext:
         runAsNonRoot: true
         seccompProfile: {type: RuntimeDefault}
+      # De database komt pas met start.sh. Zonder wachten crasht de API een paar keer en duurt de start minuten langer.
+      initContainers:
+        - name: wacht-op-de-graaf
+          image: ghcr.io/indentiaplatform/pulsarconsole-api:2.2.0
+          command:
+            - python
+            - -c
+            - |
+              import time, urllib.request
+              while True:
+                  try:
+                      urllib.request.urlopen("http://scholar-graphdb:7001/ready", timeout=5)
+                      break
+                  except Exception:
+                      time.sleep(5)
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
       containers:
         - name: web
           image: ghcr.io/indentiaplatform/pulsarconsole-web:2.2.0
