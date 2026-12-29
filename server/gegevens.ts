@@ -8,7 +8,7 @@ import { raadTaal } from '../shared/taal.ts';
 import { namen, uitgeverVan } from '../shared/uitgever.ts';
 import { tekstHier } from './documenten.ts';
 import { plat } from './tekst.ts';
-import { Zoeker } from './zoek.ts';
+import { Zoeker, type IndexDocument } from './zoek.ts';
 
 const lees = <T>(p: string): T => JSON.parse(gunzipSync(readFileSync(p)).toString('utf8')) as T;
 export interface AuteurKaart { naam: string; sleutel: string; werken: string[] }
@@ -29,9 +29,9 @@ export class Gegevens {
   readonly auteur = new Map<string, AuteurKaart>();
   zoeker: Zoeker;
   /** Wordt na elke herbouw van de zoekindex aangeroepen, om de index in IndentiaDB bij te werken. */
-  bijNieuweZoeker?: (z: Zoeker) => void;
+  bijNieuweZoeker?: (z: Zoeker, nieuw?: IndexDocument[]) => void;
   /** Wat via de berichtenbus binnenkwam (server/ingest.ts). Staat niet in `d`: dat blijft de vaste verzameling. */
-  #ingest: Werk[] = []; #nieuwer = new Map<string, string[]>(); #woorden?: Woordindex;
+  #ingest: Werk[] = []; #nieuwer = new Map<string, string[]>(); #woorden?: Woordindex; #onderAantal = 0;
   /** Begrippen en metadata die Lexicon uit de gelezen rapporten haalde. */
   readonly u: Uitgelezen;
   readonly term = new Map<string, Term>();
@@ -77,10 +77,21 @@ export class Gegevens {
   /** Vervangt alles wat er via de berichtenbus binnenkwam en bouwt de zoekindex opnieuw op. */
   zetIngest(l: readonly { werk: Werk; woorden: Woordindex; /** Alleen de tekst is nieuw: hij hoort bij deze publicatie. */ onder?: string }[]): void {
     if (!this.#woorden) throw new Error('Gegevens.lees kreeg niet mee dat er documenten bij komen');
+    const oud = this.#ingest, lijst = l.filter(x => !x.onder), nieuw = lijst.map(x => x.werk), onderNu = l.length - lijst.length;
+    const alleenToevoegen = onderNu === 0 && this.#onderAantal === 0 && nieuw.length >= oud.length && oud.every((w, i) => nieuw[i] === w);
+    this.#onderAantal = onderNu;
     for (const w of this.#ingest) this.werk.delete(w.id);
-    this.#ingest = l.filter(x => !x.onder).map(x => x.werk); this.#nieuwer.clear();
+    this.#ingest = nieuw; this.#nieuwer.clear();
     for (const w of this.#ingest) { this.werk.set(w.id, w); for (const v of w.versies ?? []) this.#nieuwer.set(v, [...(this.#nieuwer.get(v) ?? []), w.id]); }
     this.#auteurs();
+    if (alleenToevoegen) {
+      const toe = lijst.slice(oud.length);
+      if (toe.length) {
+        const documenten = this.zoeker.voegToe(toe.map(x => x.werk), toe.map(x => x.woorden));
+        this.bijNieuweZoeker?.(this.zoeker, documenten);
+      }
+      return;
+    }
     this.zoeker = this.#index([this.#woorden, ...l.filter(x => !x.onder || !this.werk.get(x.onder)?.volledig).map(x => (x.onder ? { ...x.woorden, documenten: [x.onder] } : x.woorden))]);
     this.bijNieuweZoeker?.(this.zoeker);
   }

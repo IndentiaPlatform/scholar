@@ -15,6 +15,8 @@ import { INGEST, type DocumentMeta, type IngestStatus, type Werk, type Woordinde
 import { type Documenten, haalObject, type S3, zonderCodes } from './documenten.ts';
 import type { Gegevens } from './gegevens.ts';
 import type { Graaf } from './graaf.ts';
+import { ID_VAN } from './rdf-map.ts';
+import { iri } from './rdf.ts';
 import { HttpError, readJson, sendJson } from './http.ts';
 import { foutVelden, meld, tel } from './log.ts';
 import type { Passages } from './passages.ts';
@@ -53,7 +55,7 @@ const MERKEN = 200_000;
 
 const lijstUit = (t: string | undefined) => (t ?? '').split(',').map(x => x.trim()).filter(Boolean);
 export function ingestInstelling(env: Record<string, string | undefined>, data: string, thuis: string): IngestInstelling {
-  const v = (n: string) => env[n]?.trim() || undefined, url = v('INGEST_S3_URL'), sleutel = v('INGEST_S3_ACCESS_KEY'), geheim = v('INGEST_S3_SECRET_KEY'), rechten = v('INGEST_RECHTEN') ?? 'iedereen', max = Number(v('INGEST_MAX') ?? 2000), dicht = Number(v('INGEST_DICHT') ?? 0);
+  const v = (n: string) => env[n]?.trim() || undefined, url = v('INGEST_S3_URL'), sleutel = v('INGEST_S3_ACCESS_KEY'), geheim = v('INGEST_S3_SECRET_KEY'), rechten = v('INGEST_RECHTEN') ?? 'iedereen', max = Number(v('INGEST_MAX') ?? 100000), dicht = Number(v('INGEST_DICHT') ?? 0);
   if (rechten !== 'iedereen' && rechten !== 'alles') throw new Error(`INGEST_RECHTEN is "iedereen" of "alles", niet "${rechten}"`);
   if (!Number.isInteger(max) || max < 1) throw new Error('INGEST_MAX is een aantal documenten');
   if (!Number.isInteger(dicht) || dicht < 0) throw new Error('INGEST_DICHT is een aantal documenten, of 0');
@@ -112,7 +114,7 @@ export class Ingest {
   readonly #per = new Map<string, Levend>(); /** Vaste publicaties die hun tekst van de bus hebben. */ readonly #onder = new Set<string>(); /** Besloten documenten in de map `dicht`. */ readonly #dicht = new Set<string>(); readonly #merken = new Map<string, Merk>(); #merkRegels = 0;
   readonly #tellers: Partial<Record<Uitkomst, number>> = {}; readonly #redenen: Record<string, number> = {};
   #hartslag = 0; #verbonden = false; #laatst?: string; #rij: Promise<unknown> = Promise.resolve();
-  #klok?: NodeJS.Timeout; #straks = 0; #duur = 0; #graafOud = false; #graafKlok?: NodeJS.Timeout;
+  #klok?: NodeJS.Timeout; #straks = 0; #duur = 0; #graafOud = false; #graafKlok?: NodeJS.Timeout; #graafInhoud = new Map<string, string>();
 
   constructor(c: IngestInstelling, d: { gegevens: Gegevens; documenten: Documenten; passages: Passages; graaf: Graaf; rdf: (l: readonly Werk[]) => string }) {
     this.#c = c; this.#g = d.gegevens; this.#documenten = d.documenten; this.#passages = d.passages; this.#graaf = d.graaf; this.#rdf = d.rdf;
@@ -360,7 +362,25 @@ export class Ingest {
     const later = (ms: number) => { this.#graafKlok = setTimeout(() => void this.#naarGraaf(), ms).unref(); };
     if (this.#graaf.status.staat !== 'gereed') { later(10_000); return; }
     this.#schrijft = true; this.#graafOud = false;
-    try { await this.#graaf.zetIngest(this.#rdf([...this.#per.values()].filter(r => !r.onder).map(r => r.werk))); }
+    try {
+      const werken = [...this.#per.values()].filter(r => !r.onder).map(r => r.werk);
+      const nieuw = new Map<string, string>();
+      const verwijder: string[] = [];
+      let toevoegen = '';
+      for (const w of werken) {
+        const rdf = this.#rdf([w]);
+        nieuw.set(w.id, rdf);
+        const oud = this.#graafInhoud.get(w.id);
+        if (oud === rdf) continue;
+        if (oud !== undefined) verwijder.push(iri(ID_VAN.werk(w.id)));
+        toevoegen += rdf;
+      }
+      for (const id of this.#graafInhoud.keys()) if (!nieuw.has(id)) verwijder.push(iri(ID_VAN.werk(id)));
+      if (!nieuw.size) await this.#graaf.zetIngest('');
+      else if (!this.#graafInhoud.size) await this.#graaf.zetIngest([...nieuw.values()].join(''));
+      else if (verwijder.length || toevoegen) await this.#graaf.wijzigIngest(verwijder, toevoegen);
+      this.#graafInhoud = nieuw;
+    }
     catch (e) { this.#graafOud = true; meld('error', 'ingest: de graaf is niet bijgewerkt', { event: 'ingest_graaf', ...foutVelden(e) }); }
     this.#schrijft = false;
     if (this.#graafOud) later(30_000);

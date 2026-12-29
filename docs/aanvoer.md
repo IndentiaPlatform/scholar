@@ -84,7 +84,7 @@ aanvoer:
 # Scholar leest hetzelfde topic
 ingest:
   enabled: true
-  maxDocuments: 3000                     # standaard 2.000; de hele verzameling is meer
+  maxDocuments: 100000                   # standaard 100.000; verhoog resources.limits.memory mee
 ```
 
 Met een `url` melden gebruikers zich aan met de client uit `auth`. Voeg `<url>/oauth2/callback` toe aan de redirect-URI's van die

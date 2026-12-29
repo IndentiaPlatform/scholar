@@ -11,6 +11,7 @@ import { Gegevens } from './gegevens.ts';
 import { Ingest, ingestInstelling, ingestServer } from './ingest.ts';
 import { Graaf } from './graaf.ts';
 import { IndentiaBibliografie, IndentiaZoeker } from './indentiadb-zoek.ts';
+import type { IndexDocument } from './zoek.ts';
 import { Bibliotheken, Logboek } from './opslag.ts';
 import { TENANT, werkRdf } from './rdf-map.ts';
 import { passageConfig, Passages } from './passages.ts';
@@ -61,8 +62,12 @@ const igZoeken = process.env.IG_URL?.trim() && env('SCHOLAR_IG_ZOEKEN', '1') !==
 const igBibliografie = process.env.IG_URL?.trim() && env('SCHOLAR_IG_ZOEKEN', '1') !== '0'
   ? new IndentiaBibliografie({ url: process.env.IG_URL.trim(), tokenMap: env('IG_TOKEN_DIR', join(wortel, 'data/local/ig/tokens')), graaf })
   : undefined;
-const laadBibliografie = (z: typeof gegevens.zoeker) => {
+const laadBibliografie = (z: typeof gegevens.zoeker, nieuw?: IndexDocument[]) => {
   if (!igBibliografie) return;
+  if (nieuw?.length && igBibliografie.klaar) {
+    void igBibliografie.werkBij(nieuw).then(ok => { z.ig = igBibliografie; if (!ok) throw new Error('index nog niet geladen'); }, e => console.error(`IndentiaDB-bibliografie niet bijgewerkt: ${(e as Error).message.slice(0, 200)}`));
+    return;
+  }
   const inhoud = z.indexData();
   void igBibliografie.laad(inhoud).then(ok => {
     if (ok) { z.ig = igBibliografie; console.log(`zoeken: ${inhoud.werken.length} werken en ${inhoud.uitspraken.length} uitspraken in de index van IndentiaDB`); }

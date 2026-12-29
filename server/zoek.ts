@@ -18,7 +18,7 @@ export class Index {
   }
   addToken(doc: number, t: string, gewicht: number, telLengte = true): void {
     let p = this.post.get(t);
-    if (!p) this.post.set(t, (p = new Map()));
+    if (!p) { this.post.set(t, (p = new Map())); this.#gesorteerd = undefined; }
     p.set(doc, (p.get(doc) ?? 0) + gewicht);
     if (telLengte) this.lengte[doc] = (this.lengte[doc] ?? 0) + 1;
   }
@@ -101,7 +101,7 @@ export class Zoeker {
   ig?: BibliografieZoeker;
 
   constructor(d: { werken: Werk[]; uitspraken: Uitspraak[]; begrippen: Begrip[]; woorden: readonly Woordindex[]; kort: (id: string) => WerkKort }) {
-    this.werken = d.werken; this.#uitspraken = d.uitspraken; this.#kort = d.kort;
+    this.werken = [...d.werken]; this.#uitspraken = d.uitspraken; this.#kort = d.kort;
     this.#begrippen = new Map(d.begrippen.map(b => [b.id, b]));
     d.werken.forEach((w, i) => this.#nr.set(w.id, i));
     d.uitspraken.forEach((u, i) => this.#uNr.set(u.id, i));
@@ -157,6 +157,51 @@ export class Zoeker {
     const ts = tokens(zin).map(t => this.#paginas.get(t));
     if (ts.length && ts.every(Boolean)) for (const i of ts[0]!.keys()) if (!uit.has(i) && [...ts[0]!.get(i)!].some(pg => ts.every(m => m!.get(i)?.has(pg)))) uit.set(i, 2);
     return uit;
+  }
+
+  /** Voegt nieuwe werken achteraan toe aan de eigen index, zonder de vaste verzameling opnieuw op te bouwen. */
+  voegToe(nieuw: readonly Werk[], woorden: readonly Woordindex[] = []): IndexDocument[] {
+    if (!nieuw.length) return [];
+    const start = this.werken.length, x = this.#index, termen: Map<string, number>[] = nieuw.map(() => new Map());
+    const voeg = (i: number, tekst: string | undefined, gewicht: number, tel = true) => {
+      if (!tekst) return;
+      for (const t of tokens(tekst)) {
+        x.addToken(i, t, gewicht, tel);
+        const m = termen[i - start]!; m.set(t, (m.get(t) ?? 0) + gewicht);
+      }
+    };
+    nieuw.forEach((w, j) => {
+      const i = start + j;
+      this.werken.push(w); this.#nr.set(w.id, i);
+      this.#tekst.push(plat(`${w.titel} ${w.titelAlt ?? ''} ${w.samenvatting ?? ''}`));
+      voeg(i, w.titel, 5); voeg(i, w.titelAlt, 3); voeg(i, w.auteurs?.join(' '), 3); voeg(i, w.trefwoorden?.join(' '), w.instituut === 'MARIN' ? 0.4 : 1.5); voeg(i, w.samenvatting, 1);
+      if (w.nummer) { voeg(i, plat(w.nummer), 8); voeg(i, w.nummer, 2); }
+      for (const b of w.begrippen ?? []) { let set = this.#perBegrip.get(b); if (!set) this.#perBegrip.set(b, (set = new Set())); set.add(i); }
+    });
+    for (const w of woorden) {
+      const docs = w.documenten.map(id => this.#nr.get(id) ?? -1);
+      for (const [woord, plaatsen] of Object.entries(w.woorden)) {
+        const s = stam(woord);
+        if (isStop(woord)) continue;
+        let m = this.#paginas.get(s);
+        if (!m) this.#paginas.set(s, (m = new Map()));
+        for (const [doc, ...ps] of plaatsen) {
+          const i = docs[doc];
+          if (i === undefined || i < start) continue;
+          let set = m.get(i);
+          if (!set) m.set(i, (set = new Set()));
+          for (const p of ps) set.add(p);
+        }
+      }
+    }
+    for (const [s, m] of this.#paginas) for (const [i, ps] of m) if (i >= start) {
+      const gewicht = Math.min(1.6, 0.2 * Math.sqrt(ps.size));
+      x.addToken(i, s, gewicht, false);
+      const m2 = termen[i - start]!; m2.set(s, (m2.get(s) ?? 0) + gewicht);
+    }
+    x.klaar(this.werken.length);
+    for (let i = 0; i < this.werken.length; i++) this.#gebied[i] = gebiedVan(this.werken[i], b => Math.log(this.werken.length / (this.#perBegrip.get(b)?.size ?? 1)));
+    return nieuw.map((w, j) => ({ id: w.id, lengte: x.lengte[start + j] ?? 0, termen: [...termen[j]!] }));
   }
 
   /** De termgewichten en lengtes uit de eigen index, om ze in IndentiaDB te indexeren. */

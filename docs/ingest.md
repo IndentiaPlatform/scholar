@@ -80,7 +80,7 @@ verandering bij mag, komt pas met een nieuw bericht.
 - Pulsar bewaart elk bericht tot het abonnement `scholar` het gelezen heeft. Zet u de ingest uit, of haalt u een topic uit de lijst,
   verwijder dan ook het abonnement op dat topic, anders loopt de achterstand op de bus op.
 - Het account van Scholar heeft op elk topic het recht `consume` nodig.
-- Scholar houdt de teksten in het geheugen. Verhoog `resources.limits.memory` met `ingest.maxDocuments`.
+- Scholar houdt de teksten in het geheugen. `ingest.maxDocuments` staat standaard op 100.000; verhoog `resources.limits.memory` mee. De ingest-graaf wordt per gewijzigd document bijgewerkt en een eerder gevulde kennisgraaf op een blijvend volume hoeft bij herstart niet opnieuw gevuld te worden.
 - Documenten van de bus zijn nog geen bron voor de wiki.
 
 ## Een publicatie die Scholar al kent

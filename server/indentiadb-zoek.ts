@@ -276,12 +276,24 @@ function bibliografieRdf(soort: 'werken' | 'uitspraken', doc: IndexDocument, ter
     regel(s, q('isch', pred.item.slice(NS.isch.length)), tekst(doc.id));
 }
 
+/** Combineert de documenthashes orde-onafhankelijk en O(1) bij te werken (256-bits XOR). */
+function overallHash(hashes: Iterable<string>): string {
+  const uit = Buffer.alloc(32);
+  for (const h of hashes) {
+    const b = Buffer.from(h, 'hex');
+    for (let i = 0; i < 32; i++) uit[i]! ^= b[i]!;
+  }
+  return uit.toString('hex');
+}
+
 export class IndentiaBibliografie implements BibliografieZoeker {
   readonly #url: string;
   readonly #tokenMap: string;
   readonly #graaf: Graaf;
   readonly #fetch: typeof fetch;
   readonly #cache = new Map<string, Map<string, number>>();
+  #hashes = new Map<string, string>();
+  #stamp = Buffer.alloc(32);
   #klaar = false;
 
   constructor(o: { url: string; tokenMap: string; gegevens?: Gegevens; graaf: Graaf; fetch?: typeof fetch }) {
@@ -335,18 +347,18 @@ export class IndentiaBibliografie implements BibliografieZoeker {
     return (eerste ? Object.values(eerste)[0]?.value : undefined) as T | undefined;
   }
 
-  #stempel(inhoud: IndexInhoud): { hash: string; gesorteerd: Map<IndexDocument, [string, number][]> } {
-    const h = createHash('sha256'), gesorteerd = new Map<IndexDocument, [string, number][]>();
+  #stempel(inhoud: IndexInhoud): { hash: string; gesorteerd: Map<IndexDocument, [string, number][]>; hashes: Map<string, string> } {
+    const gesorteerd = new Map<IndexDocument, [string, number][]>(), hashes = new Map<string, string>();
     for (const soort of ['werken', 'uitspraken'] as const) {
-      h.update(`${soort}:${inhoud[soort].length}\n`);
       for (const doc of inhoud[soort]) {
         const termen = [...doc.termen].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
         gesorteerd.set(doc, termen);
-        h.update(`${doc.id}\t${doc.lengte}\n`);
+        const h = createHash('sha256').update(`${soort}:${doc.id}\t${doc.lengte}\n`);
         for (const [t, w] of termen) h.update(`${t}\t${w}\n`);
+        hashes.set(`${soort}:${doc.id}`, h.digest('hex'));
       }
     }
-    return { hash: h.digest('hex'), gesorteerd: gesorteerd as Map<IndexDocument, [string, number][]> };
+    return { hash: overallHash(hashes.values()), gesorteerd, hashes };
   }
 
   /** Schrijft alle werken en uitspraken als RDF en zorgt dat beide indexen bestaan en gevuld zijn. */
@@ -356,7 +368,7 @@ export class IndentiaBibliografie implements BibliografieZoeker {
     if (!this.#url || !admin || !lezer) return false;
     if (!(await this.beschikbaar())) return false;
     this.#cache.clear();
-    const { hash, gesorteerd } = this.#stempel(inhoud);
+    const { hash, gesorteerd, hashes } = this.#stempel(inhoud);
     let huidig: string | undefined, aantalWerken = -1, aantalUitspraken = -1;
     try {
       huidig = await this.#sparql<string>(`PREFIX isch: <${NS.isch}>\nSELECT ?v WHERE { GRAPH <${GRAAF.bibliografie}> { ${BIB_STEMPEL} isch:bibDataset ?v } }`);
@@ -406,7 +418,34 @@ export class IndentiaBibliografie implements BibliografieZoeker {
         catch (e) { console.error(`zoekindex opslaan mislukt: ${(e as Error).message.slice(0, 200)}`); }
       }
     }
+    this.#hashes = hashes;
+    this.#stamp = Buffer.from(overallHash(hashes.values()), 'hex');
     this.#klaar = true;
+    return true;
+  }
+
+  /** Werkt nieuwe of gewijzigde werken per document bij in de graaf en de index. */
+  async werkBij(documenten: readonly IndexDocument[]): Promise<boolean> {
+    const admin = this.#token('admin');
+    const lezer = this.#token('lezer');
+    if (!this.#url || !admin || !lezer) return false;
+    if (!this.#klaar) return false;
+    if (!documenten.length) return true;
+    const gesorteerd = new Map<IndexDocument, [string, number][]>();
+    for (const doc of documenten) {
+      const termen = [...doc.termen].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      gesorteerd.set(doc, termen);
+      const h = createHash('sha256').update(`werken:${doc.id}\t${doc.lengte}\n`);
+      for (const [t, w] of termen) h.update(`${t}\t${w}\n`);
+      const sleutel = `werken:${doc.id}`, nieuw = h.digest('hex'), oud = this.#hashes.get(sleutel);
+      if (oud) { const b = Buffer.from(oud, 'hex'); for (let i = 0; i < 32; i++) this.#stamp[i]! ^= b[i]!; }
+      { const b = Buffer.from(nieuw, 'hex'); for (let i = 0; i < 32; i++) this.#stamp[i]! ^= b[i]!; }
+      this.#hashes.set(sleutel, nieuw);
+    }
+    const hash = this.#stamp.toString('hex');
+    const nt = regel(BIB_STEMPEL, q('isch', 'bibDataset'), tekst(hash)) + documenten.map(d => bibliografieRdf('werken', d, gesorteerd.get(d)!)).join('');
+    await this.#graaf.wijzig(GRAAF.bibliografie, [BIB_STEMPEL, ...documenten.map(d => iri(ID_VAN.werk(d.id)))], nt);
+    this.#cache.clear();
     return true;
   }
 

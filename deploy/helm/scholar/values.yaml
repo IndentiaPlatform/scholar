@@ -161,7 +161,7 @@ ingest:
   # auteurs, datum, samenvatting, soort, nummer, uitgever, licentie, trefwoorden.
   fields: {}
   # Scholar keeps these texts in memory. Raise resources.limits.memory with it.
-  maxDocuments: 2000
+  maxDocuments: 100000
   # A message that opens a document has no text. Scholar can keep up to this many
   # closed documents on its volume, where nobody can find or read them, and show them
   # at once when they are opened. 0 keeps none: a document that is opened then waits
