@@ -554,7 +554,7 @@ packages:
         optional: true
 
   '@indentia/ui@file:vendor/indentia-ui-0.31.0.tgz':
-    resolution: {integrity: sha512-TjR0nihKRAZ2mgupSGlUlwhLw2B3ZSXGyk10+kx2jm12qMqbzZUXRAiALMViHSfhl/7tEwC5dzsC40qmCtA7Ig==, tarball: file:vendor/indentia-ui-0.31.0.tgz}
+    resolution: {integrity: sha512-Yvh9NAlX4BSKagupStYad9NOJdt+6b+1B2bxSn7sdLymaO4TMV4wJUBQijUuaO6buNVzHSi+NdIBXog0T4xnCg==, tarball: file:vendor/indentia-ui-0.31.0.tgz}
     version: 0.31.0
     peerDependencies:
       '@xyflow/react': ^12.6.0

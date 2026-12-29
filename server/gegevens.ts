@@ -28,6 +28,8 @@ export class Gegevens {
   readonly inStelling = new Map<string, Set<string>>();
   readonly auteur = new Map<string, AuteurKaart>();
   zoeker: Zoeker;
+  /** Wordt na elke herbouw van de zoekindex aangeroepen, om de index in IndentiaDB bij te werken. */
+  bijNieuweZoeker?: (z: Zoeker) => void;
   /** Wat via de berichtenbus binnenkwam (server/ingest.ts). Staat niet in `d`: dat blijft de vaste verzameling. */
   #ingest: Werk[] = []; #nieuwer = new Map<string, string[]>(); #woorden?: Woordindex;
   /** Begrippen en metadata die Lexicon uit de gelezen rapporten haalde. */
@@ -80,6 +82,7 @@ export class Gegevens {
     for (const w of this.#ingest) { this.werk.set(w.id, w); for (const v of w.versies ?? []) this.#nieuwer.set(v, [...(this.#nieuwer.get(v) ?? []), w.id]); }
     this.#auteurs();
     this.zoeker = this.#index([this.#woorden, ...l.filter(x => !x.onder || !this.werk.get(x.onder)?.volledig).map(x => (x.onder ? { ...x.woorden, documenten: [x.onder] } : x.woorden))]);
+    this.bijNieuweZoeker?.(this.zoeker);
   }
   /** Andere versies van dezelfde publicatie, ook als die via de berichtenbus kwamen. */
   versies(id: string): string[] { return [...(this.werk.get(id)?.versies ?? []), ...(this.#nieuwer.get(id) ?? [])]; }

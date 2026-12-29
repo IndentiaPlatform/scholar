@@ -8,13 +8,15 @@ import { datum, datumTijd, dubbel, getal, iri, NS, q, regel, slug, tekst, tripel
 export const TENANT = process.env.TENANT?.trim() || 'demo';
 if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(TENANT)) throw new Error(`TENANT mag alleen kleine letters, cijfers en streepjes hebben: ${TENANT}`);
 const ID = 'https://id.indentia.ai';
-export const GRAAF = { corpus: `${ID}/sources/_/scholar`, tbox: `${ID}/sources/_/ontology`, oordelen: `${ID}/sources/${TENANT}/scholar-oordelen`, ingest: `${ID}/sources/${TENANT}/scholar-ingest` } as const;
+export const GRAAF = { corpus: `${ID}/sources/_/scholar`, tbox: `${ID}/sources/_/ontology`, oordelen: `${ID}/sources/${TENANT}/scholar-oordelen`, ingest: `${ID}/sources/${TENANT}/scholar-ingest`, passages: `${ID}/sources/_/scholar-passages`, bibliografie: `${ID}/sources/_/scholar-bibliografie` } as const;
 export const ID_VAN = {
   /** Wat via de berichtenbus binnenkwam, is van de organisatie zelf. */
   werk: (id: string) => (id.startsWith(INGEST) ? `${ID}/document/publication/${TENANT}/ingest/${id.slice(INGEST.length)}` : `${ID}/document/publication/_/${id.replace('-', '/')}`),
   uitspraak: (id: string) => `${ID}/document/claim/_/scholar/${id}`,
   /** Een hoofdstuk van een document; het nummer is de volgorde. */
   deel: (werk: string, nr: number) => `${ID}/document/section/_/scholar/${werk}/${nr}`,
+  /** Een passage (stuk van één bladzijde) voor de zoekindex in IndentiaDB. */
+  passage: (werk: string, pagina: number, nr: number) => `${ID}/document/passage/_/scholar/${werk}/${pagina}/${nr}`,
   naam: (a: string) => `${ID}/identity/author-name/_/scholar/${slug(a)}`,
   begrip: (id: string) => `${ID}/glossary/term/_/scholar/${id}`,
   schema: `${ID}/glossary/concept-scheme/_/scholar`,

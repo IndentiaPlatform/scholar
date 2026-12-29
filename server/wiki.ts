@@ -33,7 +33,7 @@ export class WikiPoort {
       return sendJson(res, await this.#json(pad, token, await readJson(req, pad === '/okf' || pad === '/pagina' ? 1024 * 1024 : 256 * 1024)));
     }
     if (pad === '' || pad === '/') return sendJson(res, await this.#alles(token));
-    if (pad === '/gezondheid') return sendJson(res, gezondheid(await this.lees(token), this.#g));
+    if (pad === '/gezondheid') return sendJson(res, await gezondheid(await this.lees(token), this.#g));
     if (pad === '/bij') {
       const w = await this.lees(token), b = url.searchParams.get('begrip'), werk = url.searchParams.get('werk'), begrip = b ? this.#g.begrip.get(b) : undefined;
       if (!werk && !begrip) throw ongeldig('Noem een publicatie of een begrip.');
@@ -127,7 +127,7 @@ export function bijBegrip(w: Wiki, b: Begrip): Vermelding[] {
 const leesbaar = (t: string) => t.length < 420 && !/\b[A-Z]{3,}\s+[A-Z]{3,}\b/.test(t) && /^[\p{Lu}\d“"'(]/u.test(t);
 
 /** Wat er aan de wiki schort of ontbreekt. Alles volgt uit tellen en vergelijken; hier komt geen taalmodel aan te pas. */
-export function gezondheid(w: Wiki, G: Gegevens, nu = new Date().getFullYear()): Gezondheid {
+export async function gezondheid(w: Wiki, G: Gegevens, nu = new Date().getFullYear()): Promise<Gezondheid> {
   const p: Punt[] = [], alle = w.paginas.flatMap(a => zinnenVan(a).map(z => ({ a, z }))), gebruikt = new Set(alle.flatMap(x => x.z.claims)), claims = [...gebruikt].flatMap(c => w.claims[c] ?? []);
   const naam = (id: string) => { const x = G.werk.get(id) ?? w.werken[id]; return x ? `${x.instituut} ${x.jaar}, ${x.titel}` : id; };
   for (const t of w.tegenspraken) if (t.stand === 'open') p.push({ soort: 'open', titel: t.vraag, uitleg: t.uitleg, artikel: alle.find(x => x.z.claims.some(c => t.voor.includes(c) || t.tegen.includes(c)))?.a.id });
@@ -149,16 +149,18 @@ export function gezondheid(w: Wiki, G: Gegevens, nu = new Date().getFullYear()):
     if (w.paginas.length > 1 && !w.relaties.some(r => r.van === a.id || r.naar === a.id)) p.push({ soort: 'los', titel: a.titel, uitleg: 'Dit artikel heeft nog geen verband met een ander artikel.', artikel: a.id });
     // Wat zeggen de aangehaalde rapporten over dit onderwerp dat hier niet staat?
     const werken = new Set([...cs].map(c => w.claims[c]?.werk));
-    const gemist = G.zoeker.zoekUitspraken(a.titel, { max: 200 }).treffers.map(t => t.uitspraak).filter(u => werken.has(u.werk) && u.pagina > 0 && u.soort !== 'aanname' && leesbaar(u.citaat) && !claims.some(c => raakt(c, { ...u, uitspraak: u.id })));
+    const gemist = (await G.zoeker.zoekUitspraken(a.titel, { max: 200 })).treffers.map(t => t.uitspraak).filter(u => werken.has(u.werk) && u.pagina > 0 && u.soort !== 'aanname' && leesbaar(u.citaat) && !claims.some(c => raakt(c, { ...u, uitspraak: u.id })));
     for (const u of gemist.slice(0, 3)) p.push({ soort: 'gemist', titel: a.titel, uitleg: `${naam(u.werk)}, pagina ${u.pagina}`, artikel: a.id, citaat: { werk: u.werk, pagina: u.pagina, tekst: u.citaat, taal: u.taal, uitspraak: u.id, bron: naam(u.werk) } });
   }
-  const start = (onderwerp: string, begrip?: string) => {
-    const l = (begrip ? G.zoeker.werkenMet(begrip) : G.zoeker.zoek({ q: onderwerp, volledig: true, perPagina: 12 }).treffers.map(t => t.werk.id)).map(id => G.werk.get(id)!).filter(x => x.volledig && x.tekstlaag !== false);
+  const start = async (onderwerp: string, begrip?: string) => {
+    const l = (begrip ? G.zoeker.werkenMet(begrip) : (await G.zoeker.zoek({ q: onderwerp, volledig: true, perPagina: 12 })).treffers.map(t => t.werk.id)).map(id => G.werk.get(id)!).filter(x => x.volledig && x.tekstlaag !== false);
     return { onderwerp, werken: l.sort((x, y) => y.jaar - x.jaar).slice(0, 8).map(x => x.id) };
   };
-  for (const g of w.gewenst) p.push({ soort: 'gewenst', titel: g.titel, uitleg: 'Een zin of verband verwijst ernaar, maar het artikel is er nog niet.', maak: start(g.titel, G.d.begrippen.find(b => zelfde(b, g.titel))?.id) });
+  for (const g of w.gewenst) p.push({ soort: 'gewenst', titel: g.titel, uitleg: 'Een zin of verband verwijst ernaar, maar het artikel is er nog niet.', maak: await start(g.titel, G.d.begrippen.find(b => zelfde(b, g.titel))?.id) });
   const heeft = (b: Begrip) => [...w.paginas, ...w.gewenst].some(a => zelfde(b, a.titel));
-  const kans = G.d.begrippen.filter(b => !heeft(b) && !G.d.begrippen.some(x => x.ruimer === b.id)).map(b => ({ b, m: start(b.nl, b.id) })).filter(x => x.m.werken.length >= 3).sort((x, y) => y.m.werken.length - x.m.werken.length || x.b.nl.localeCompare(y.b.nl));
+  const kans = [];
+  for (const b of G.d.begrippen.filter(b => !heeft(b) && !G.d.begrippen.some(x => x.ruimer === b.id))) { const m = await start(b.nl, b.id); if (m.werken.length >= 3) kans.push({ b, m }); }
+  kans.sort((x, y) => y.m.werken.length - x.m.werken.length || x.b.nl.localeCompare(y.b.nl));
   for (const { b, m } of kans.slice(0, 8)) p.push({ soort: 'begrip', titel: b.nl, uitleg: `${m.werken.length === 8 ? 'Minstens 8' : m.werken.length} volledig gelezen rapporten gaan hierover.`, maak: m });
   return { punten: p, keuring: w.keuring, zinnen: alle.length, citaten: claims.length, bronnen: new Set(claims.map(c => c.werk)).size, onafhankelijk: new Set(claims.map(c => c.groep)).size };
 }

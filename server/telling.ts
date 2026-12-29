@@ -14,11 +14,11 @@ type Nieuw = Omit<Tabel, 'id' | 'titel'>;
 const MAX_RIJEN = 2000;
 const getal = (d: Dimensie) => d === 'jaar' || d === 'decennium';
 
-export function selectie(G: Gegevens, f: TelFilter = {}): Werk[] {
+export async function selectie(G: Gegevens, f: TelFilter = {}): Promise<Werk[]> {
   let l = G.alle;
   if (f.vraag?.trim()) {
     const ids = new Set<string>();
-    for (let p = 1; p <= 60; p++) { const a = G.zoeker.zoek({ q: f.vraag, pagina: p, perPagina: 100 }); for (const t of a.treffers) ids.add(t.werk.id); if (ids.size >= a.totaal || !a.treffers.length) break; }
+    for (let p = 1; p <= 60; p++) { const a = await G.zoeker.zoek({ q: f.vraag, pagina: p, perPagina: 100 }); for (const t of a.treffers) ids.add(t.werk.id); if (ids.size >= a.totaal || !a.treffers.length) break; }
     l = l.filter(w => ids.has(w.id));
   }
   const auteur = f.auteur?.trim().toLowerCase();
@@ -40,12 +40,12 @@ function waarden(G: Gegevens, d: Dimensie, w: Werk, u?: Uitspraak): Cel[] {
     case 'stelligheid': return u ? [u.stellig ? 'stellig' : 'met voorbehoud'] : [];
   }
 }
-export function tel(G: Gegevens, v: TelVraag): Nieuw & { werken: number } {
+export async function tel(G: Gegevens, v: TelVraag): Promise<Nieuw & { werken: number }> {
   const per = [...new Set(v.per)], meting = v.meting ?? 'aantal';
   if (!per.length || per.length > 2) throw ongeldig('Kies een of twee dimensies.');
   if (v.over === 'publicaties' && per.some(d => d === 'uitspraaksoort' || d === 'stelligheid')) throw ongeldig('Uitspraaksoort en stelligheid gelden alleen voor uitspraken.');
   if (v.over === 'uitspraken' && meting !== 'aantal') throw ongeldig('Uitspraken kunt u alleen tellen.');
-  const werken = selectie(G, v.filter), som = new Map<string, { sleutel: Cel[]; n: number }>();
+  const werken = await selectie(G, v.filter), som = new Map<string, { sleutel: Cel[]; n: number }>();
   const voeg = (w: Werk, u?: Uitspraak) => {
     const n = meting === 'aantal' ? 1 : meting === 'paginas' ? w.paginas ?? 0 : G.geciteerdDoor.get(w.id)?.length ?? 0;
     if (!n) return;
@@ -77,8 +77,8 @@ export function tel(G: Gegevens, v: TelVraag): Nieuw & { werken: number } {
 
 export const VERBANDEN = ['auteurs', 'begrippen', 'verwijzingen'] as const;
 /** Lijnen tussen auteurs die samen schreven, begrippen die samen voorkomen, of publicaties die naar elkaar verwijzen. */
-export function verbanden(G: Gegevens, soort: (typeof VERBANDEN)[number], f: TelFilter = {}, max = 80): Nieuw & { werken: number } {
-  const werken = selectie(G, f), n = new Map<string, number>();
+export async function verbanden(G: Gegevens, soort: (typeof VERBANDEN)[number], f: TelFilter = {}, max = 80): Promise<Nieuw & { werken: number }> {
+  const werken = await selectie(G, f), n = new Map<string, number>();
   if (soort === 'verwijzingen') {
     const in_ = new Set(werken.map(w => w.id)), kort = (id: string) => { const t = G.werk.get(id)!.titel; return `${t.length > 60 ? `${t.slice(0, 57)}…` : t} (${G.werk.get(id)!.jaar})`; };
     for (const w of werken) for (const v of w.verwijst ?? []) if (in_.has(v) || !Object.values(f).some(x => x !== undefined)) n.set(JSON.stringify([kort(w.id), kort(v)]), 1);

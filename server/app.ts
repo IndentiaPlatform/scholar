@@ -187,8 +187,8 @@ async function leesRoute(d: Deps, pad: string, url: URL, res: ServerResponse, g:
 
   // Alleen hier krijgt een bezoeker zijn cookie, en bij elk bezoek opnieuw, zodat de bewaartijd vanaf nu loopt.
   if (r === '/sessie') return sendJson(res, { ...d.auth.sessie(g), vertalen: d.vertaler.beschikbaar, samenvatten: d.samenvatter.beschikbaar, wiki: !!d.wiki }, 200, g.gast ? { 'set-cookie': g.gast.cookie } : {});
-  if (r === '/zoeken') { const z = G.zoeker.zoek({ q, ...filters(), sorteer: url.searchParams.get('sorteer') === 'datum' ? 'datum' : 'relevantie', pagina: heel(url, 'pagina', 1, 500), perPagina: heel(url, 'per', 1, 100), uitbreiden: url.searchParams.get('uitbreiden') !== '0' }); return sendJson(res, { ...z, treffers: z.treffers.map(t => ({ ...t, lexicon: G.lexicon(t.werk.id) })) }); }
-  if (r === '/uitspraken') return sendJson(res, G.zoeker.zoekUitspraken(q, { soort: lijst(url, 'soort'), instituut: lijst(url, 'instituut'), max: heel(url, 'max', 1, 100) }));
+  if (r === '/zoeken') { const z = await G.zoeker.zoek({ q, ...filters(), sorteer: url.searchParams.get('sorteer') === 'datum' ? 'datum' : 'relevantie', pagina: heel(url, 'pagina', 1, 500), perPagina: heel(url, 'per', 1, 100), uitbreiden: url.searchParams.get('uitbreiden') !== '0' }); return sendJson(res, { ...z, treffers: z.treffers.map(t => ({ ...t, lexicon: G.lexicon(t.werk.id) })) }); }
+  if (r === '/uitspraken') return sendJson(res, await G.zoeker.zoekUitspraken(q, { soort: lijst(url, 'soort'), instituut: lijst(url, 'instituut'), max: heel(url, 'max', 1, 100) }));
   if (deel[0] === 'uitspraken' && deel[1]) { const u = G.uitspraak.get(deel[1]); if (!u) throw onbekend('Deze uitspraak bestaat niet.'); return sendJson(res, u); }
   if (r === '/verwijzingen') { const s = stellingen(d, g.sub, !!g.gast), alle = [...s.redactie, ...s.eigen]; return sendJson(res, (url.searchParams.get('s') ?? '').split(',').slice(0, 300).flatMap(x => verwijzing(G, alle, x) ?? [])); }
   if (r === '/suggesties') {
@@ -213,7 +213,7 @@ async function leesRoute(d: Deps, pad: string, url: URL, res: ServerResponse, g:
   if (r === '/samenhang') {
     // Zonder vraag: alle stellingen, met de publicaties die ze steunen of weerspreken.
     if (!q.trim()) { const l = [...G.inStelling.keys()]; return sendJson(res, { ...tussen(G, l, l.length, true), totaal: l.length }); }
-    const z = G.zoeker.zoek({ q, ...filters(), sorteer: 'relevantie', perPagina: Math.min(heel(url, 'per', 5, 40) ?? 18, 40), uitbreiden: true });
+    const z = await G.zoeker.zoek({ q, ...filters(), sorteer: 'relevantie', perPagina: Math.min(heel(url, 'per', 5, 40) ?? 18, 40), uitbreiden: true });
     return sendJson(res, { ...tussen(G, z.treffers.map(t => t.werk.id), z.totaal), totaal: z.totaal });
   }
   if (deel[0] === 'werken' && deel[1]) {
@@ -254,7 +254,7 @@ async function leesRoute(d: Deps, pad: string, url: URL, res: ServerResponse, g:
     if (deel[2] === 'rdf') return sendText(res, stellingRdf(x, eigenStelling ? TENANT : '_', eigenStelling ? wieRdf(d.logboek.actief.stellingen.find(y => y.id === x.id)?.door.sub ?? '') : undefined), 'application/n-triples');
     const oordelen = eigenStelling ? [] : s.oordelen[x.id] ?? [], beoordeeld = new Set([...x.bewijs, ...oordelen].map(b => b.uitspraak).concat(s.afgewezen[x.id] ?? []));
     const werken = Object.fromEntries([...new Set([...x.bewijs, ...oordelen].map(b => b.werk))].map(id => [id, { ...G.kort(id), bronWerk: G.werk.get(id) }]));
-    const kandidaten = G.zoeker.zoekUitspraken(x.tekst, { max: 40 }).treffers.filter(t => !beoordeeld.has(t.uitspraak.id)).slice(0, 12);
+    const kandidaten = (await G.zoeker.zoekUitspraken(x.tekst, { max: 40 })).treffers.filter(t => !beoordeeld.has(t.uitspraak.id)).slice(0, 12);
     return sendJson(res, {
       stelling: x, oordelen, werken, kandidaten, afgewezen: s.afgewezen[x.id]?.length ?? 0, iri: ID_VAN.stelling(x.id, eigenStelling ? TENANT : '_'),
       ketens: G.d.ketens.ketens.filter(k => [...k.hypothesen, ...k.aannames].some(h => h.stelling === x.id)).map(k => ({ id: k.id, titel: k.titel })),
@@ -301,7 +301,7 @@ async function leesRoute(d: Deps, pad: string, url: URL, res: ServerResponse, g:
     const b = t.begrip ? G.begrip.get(t.begrip) : undefined;
     return sendJson(res, {
       term: t, kort: kortTerm(t), iri: ID_VAN.term(t.id), lexicon: G.u.lexicon, model: G.u.model, werken: Object.fromEntries(t.in.map(v => [v.werk, G.kort(v.werk)])), begrip: b ? { id: b.id, nl: b.nl, en: b.en, aantal: G.zoeker.werkenMet(b.id).length } : null,
-      buren: buren(G, t), elders: G.zoeker.zoek({ q: `"${t.nl}"`, perPagina: 6, uitbreiden: false }).treffers.map(x => x.werk).filter(w => !t.in.some(v => v.werk === w.id)).slice(0, 5),
+      buren: buren(G, t), elders: (await G.zoeker.zoek({ q: `"${t.nl}"`, perPagina: 6, uitbreiden: false })).treffers.map(x => x.werk).filter(w => !t.in.some(v => v.werk === w.id)).slice(0, 5),
     });
   }
   if (r === '/metadata') return sendJson(res, { cijfers: termCijfers(G), werken: G.u.werken.map(w => ({ werk: G.kort(w.id), leesbaar: G.werk.get(w.id)!.tekstlaag !== false, termen: w.termen, velden: w.velden.map(({ fragment: _f, ...v }) => v) })) });

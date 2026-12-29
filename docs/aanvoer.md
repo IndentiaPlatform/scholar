@@ -16,7 +16,7 @@ De app staat standaard uit in de chart, en scholar.indentia.ai gebruikt haar nie
 De verzameling telde op 24 december 2026 2.826 rapporten met 55.000 bladzijden, samen 6 GB. Van de 4.382 publicaties in Scholar ontbreken er
 1.556, omdat het instituut er geen vrije PDF van aanbiedt.
 
-17 rapporten noemen zichzelf vertrouwelijk of beperkt verspreidbaar, ook al staan ze open op de site van het instituut. Ze zitten er sinds
+18 rapporten noemen zichzelf vertrouwelijk of beperkt verspreidbaar, ook al staan ze open op de site van het instituut. Ze zitten er sinds
 24 december 2026 bij. De app zegt het bij elk van die rapporten, en wie zoekt op "vertrouwelijk" ziet ze bij
 elkaar. In het bericht staat het in `raw_metadata.Markering`. Ze krijgen dezelfde rechten als de rest, dus wie de andere rapporten mag
 lezen, leest ook deze; de tekst staat in uw Scholar gewoon bij de publicatie. Op scholar.indentia.ai blijft hun tekst dicht.

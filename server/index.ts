@@ -10,6 +10,7 @@ import { Documenten, documentenBron } from './documenten.ts';
 import { Gegevens } from './gegevens.ts';
 import { Ingest, ingestInstelling, ingestServer } from './ingest.ts';
 import { Graaf } from './graaf.ts';
+import { IndentiaBibliografie, IndentiaZoeker } from './indentiadb-zoek.ts';
 import { Bibliotheken, Logboek } from './opslag.ts';
 import { TENANT, werkRdf } from './rdf-map.ts';
 import { passageConfig, Passages } from './passages.ts';
@@ -52,6 +53,23 @@ const wikiUrl = process.env.WIKI_URL?.trim();
 const wiki = wikiUrl ? new WikiPoort({ url: wikiUrl, auth, gegevens, basis }) : undefined;
 const passages = new Passages(JSON.parse(readFileSync(join(wortel, 'dataset/passages.json'), 'utf8')), passageConfig(process.env, llm), gegevens);
 passages.bron = documenten;
+// Dezelfde passages in de persistente tekst- en vectorindex van IndentiaDB; valt stil terug op de eigen index.
+const igZoeken = process.env.IG_URL?.trim() && env('SCHOLAR_IG_ZOEKEN', '1') !== '0'
+  ? new IndentiaZoeker({ url: process.env.IG_URL.trim(), tokenMap: env('IG_TOKEN_DIR', join(wortel, 'data/local/ig/tokens')), gegevens, graaf })
+  : undefined;
+// De bibliografische index van werken en uitspraken in de persistente index van IndentiaDB; valt stil terug op de eigen index.
+const igBibliografie = process.env.IG_URL?.trim() && env('SCHOLAR_IG_ZOEKEN', '1') !== '0'
+  ? new IndentiaBibliografie({ url: process.env.IG_URL.trim(), tokenMap: env('IG_TOKEN_DIR', join(wortel, 'data/local/ig/tokens')), graaf })
+  : undefined;
+const laadBibliografie = (z: typeof gegevens.zoeker) => {
+  if (!igBibliografie) return;
+  const inhoud = z.indexData();
+  void igBibliografie.laad(inhoud).then(ok => {
+    if (ok) { z.ig = igBibliografie; console.log(`zoeken: ${inhoud.werken.length} werken en ${inhoud.uitspraken.length} uitspraken in de index van IndentiaDB`); }
+  }, e => console.error(`IndentiaDB-bibliografie niet geladen: ${(e as Error).message.slice(0, 200)}`));
+};
+gegevens.bijNieuweZoeker = laadBibliografie;
+laadBibliografie(gegevens.zoeker);
 const thuis = `${env('PLATFORM_URL', `http://127.0.0.1:${poort}`).replace(/\/$/, '')}${bovenaan ? '' : basis}`;
 const ingest = ingestPoort ? new Ingest(ingestInstelling(process.env, data, thuis), { gegevens, documenten, passages, graaf, rdf: l => l.map(werkRdf).join('') }) : undefined;
 // `0` zet de assistent voor bezoekers uit, zonder nieuwe uitrol van de code.
@@ -88,7 +106,14 @@ if (ingest) ingestServer(ingest, ingestPoort).on('listening', () => console.log(
 if (documenten.waar !== 'uit') void (async () => {
   for (let i = 0; !passages.klaar; i++) {
     const t = Date.now();
-    try { await passages.laad(b => documenten.bestand(b)); console.log(`passages: ${passages.meta.aantal} uit ${passages.meta.rapporten} rapporten, ${Date.now() - t} ms`); }
+    try {
+      await passages.laad(b => documenten.bestand(b));
+      console.log(`passages: ${passages.meta.aantal} uit ${passages.meta.rapporten} rapporten, ${Date.now() - t} ms`);
+      const inhoud = passages.inhoud();
+      if (igZoeken && inhoud) void igZoeken.laad(inhoud, passages.meta).then(ok => {
+        if (ok) { passages.ig = igZoeken; console.log(`zoeken: ${inhoud.stukken.length} passages in de index van IndentiaDB`); }
+      }, e => console.error(`IndentiaDB-zoekindex niet geladen: ${(e as Error).message.slice(0, 200)}`));
+    }
     catch (e) { console.error(`passages niet geladen (poging ${i + 1}): ${(e as Error).message}`); await new Promise(k => setTimeout(k, Math.min(300_000, 5000 * 2 ** i))); }
   }
 })();

@@ -13,6 +13,11 @@ export interface Passage { werk: string; pagina: number; tekst: string }
 export interface Deelvraag { nl: string; en: string }
 export interface PassageFilter { instituut?: string[]; van?: number; tot?: number; werken?: string[]; zonder?: ReadonlySet<string> }
 export interface Vondsten { passages: Passage[]; /** 'woorden' als het vectormodel niet antwoordde. */ hoe: 'betekenis' | 'woorden' }
+/** Een zoeker buiten dit proces (de persistente index in IndentiaDB) voor dezelfde passages. */
+export interface PassageZoeker {
+  /** Per deelvraag de beste passages, hoogste score eerst. */
+  zoekPerDeel(delen: readonly Deelvraag[], n: number, ruim: number, f: PassageFilter, vectoren: ReadonlyMap<string, ArrayLike<number>>): Promise<Passage[][]>;
+}
 export interface PassageConfig extends ModelToegang { model: string; vector: string; rerank?: string }
 
 export function passageConfig(env: NodeJS.ProcessEnv, llm: { url: string; sleutel: string }): PassageConfig {
@@ -73,6 +78,8 @@ export class Passages {
   readonly #c: PassageConfig;
   readonly #g: Gegevens;
   #x?: Index;
+  /** Als ingesteld, zoeken de vragen in de persistente index van IndentiaDB; valt terug op de eigen index bij een storing. */
+  ig?: PassageZoeker;
   readonly #bij = new Map<string, Bij>();
   /** De tekst per bladzijde van een publicatie buiten de vaste index, en of die er is. */
   bron: { tekst(id: string): Promise<string[] | undefined>; leesbaar(id: string): boolean } = { tekst: () => Promise.resolve(undefined), leesbaar: () => false };
@@ -148,6 +155,12 @@ export class Passages {
     this.#x = { stukken: alle, vectoren: vec, woorden: new Woorden(alle.map(p => `${p.tekst}\n${kop(p.werk)}`)), perBlad: perBlad(alle) };
   }
 
+  /** De vaste passages en hun int8-vectoren, om ze in IndentiaDB te indexeren. */
+  inhoud(): { stukken: readonly Passage[]; vectoren: Int8Array } | undefined {
+    const x = this.#x;
+    return x?.vectoren ? { stukken: x.stukken, vectoren: x.vectoren.ruw } : undefined;
+  }
+
   /** De tekst van een bladzijde, of van titel en samenvatting bij pagina 0. */
   blad(werk: string, pagina: number): string | undefined {
     for (const x of [this.#x, this.#bij.get(werk), this.#ingest]) { const l = x?.perBlad.get(`${werk}/${pagina}`); if (l) return l.map(i => x!.stukken[i]!.tekst).join('\n'); }
@@ -209,6 +222,16 @@ export class Passages {
       return !!w && !f.zonder?.has(p.werk) && (!binnen || binnen.has(p.werk)) && (!f.instituut?.length || f.instituut.includes(w.instituut)) && (!f.van || w.jaar >= f.van) && (!f.tot || w.jaar <= f.tot);
     };
     const ruim = this.#c.rerank ? Math.max(24, n * 2) : n;
+    const hoe: Vondsten['hoe'] = vs && bij.every(b => b.vectoren) ? 'betekenis' : 'woorden';
+    if (this.ig && bij.length === 0 && this.#plekken.size === 0) {
+      try {
+        const buiten = await this.ig.zoekPerDeel(delen, n, ruim, f, per);
+        const herordend = this.#c.rerank ? await Promise.all(buiten.map((l, i) => this.#herorden(delen[i]!.nl || delen[i]!.en || '', l, stop))) : buiten;
+        return { passages: verweef(herordend, n, p => p), hoe };
+      } catch (e) {
+        console.error(`IndentiaDB-zoekindex niet beschikbaar, eigen index gebruikt: ${(e as Error).message.slice(0, 200)}`);
+      }
+    }
     const lijsten = await Promise.all(vragen.map(async talen => {
       const l = lagen.flatMap(x => {
         const s = new Float32Array(x.stukken.length);
@@ -217,7 +240,7 @@ export class Passages {
       }).sort((a, b) => b[1] - a[1]).slice(0, ruim).map(([p]) => p);
       return this.#c.rerank ? this.#herorden(talen[0]!, l, stop) : l;
     }));
-    return { passages: verweef(lijsten, n, p => p), hoe: vs && bij.every(b => b.vectoren) ? 'betekenis' : 'woorden' };
+    return { passages: verweef(lijsten, n, p => p), hoe };
   }
   async #herorden(vraag: string, l: Passage[], stop?: AbortSignal): Promise<Passage[]> {
     if (l.length < 2) return l;

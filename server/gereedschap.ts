@@ -98,14 +98,14 @@ export async function leesBladzijden(w: Werkruimte, p: { publicatie: string; van
   return { gevonden: l.length, sleutels: [`werk:${id}`, ...l.map(b => `bladzijde:${id}/${b.n}`)], data: { ...kortWerk(w, id), paginas, bladzijden: l.map(b => ({ bron: `bladzijde:${id}/${b.n}`, tekst: b.tekst!.slice(0, 4500) })) } };
 }
 export interface ZoekVraag { vraag: string; instituut?: string[]; soort?: string[]; begrip?: string[]; van?: number; tot?: number; alleen_volledig?: boolean; nieuwste_eerst?: boolean; maximaal?: number; als_tabel?: string }
-export function zoekPublicaties(w: Werkruimte, p: ZoekVraag): Uit {
+export async function zoekPublicaties(w: Werkruimte, p: ZoekVraag): Promise<Uit> {
   const zoek = (perPagina: number, pagina = 1) => w.G.zoeker.zoek({ q: p.vraag, instituut: p.instituut, soort: p.soort, begrip: p.begrip, van: p.van, tot: p.tot, volledig: p.alleen_volledig, sorteer: p.nieuwste_eerst ? 'datum' : 'relevantie', perPagina, pagina });
   if (p.als_tabel) {
-    const max = Math.min(p.maximaal ?? 500, 500), l = [1, 2, 3, 4, 5].flatMap(n => ((n - 1) * 100 < max ? zoek(100, n).treffers : [])).filter(t => !w.zonder.has(t.werk.id)).slice(0, max), totaal = zoek(1).totaal;
+    const max = Math.min(p.maximaal ?? 500, 500), l = (await Promise.all([1, 2, 3, 4, 5].map(n => ((n - 1) * 100 < max ? zoek(100, n) : Promise.resolve(undefined))))).flatMap(z => z?.treffers ?? []).filter(t => !w.zonder.has(t.werk.id)).slice(0, max), totaal = (await zoek(1)).totaal;
     const u = bewaar(w, { titel: p.als_tabel, kolommen: [...['titel', 'instituut', 'soort', 'auteurs'].map((naam): Kolom => ({ naam, type: 'tekst' })), ...['jaar', 'uitspraken', 'geciteerd door'].map((naam): Kolom => ({ naam, type: 'getal' })), { naam: 'werk', type: 'tekst' }], rijen: l.map(t => [t.werk.titel, t.werk.instituut, t.werk.soort, t.werk.auteurs.join('; '), t.werk.jaar, t.werk.uitspraken, t.werk.geciteerdDoor ?? 0, `werk:${t.werk.id}`]), afgekapt: totaal > l.length, herkomst: 'corpus', bron: `Gezocht op "${p.vraag}": ${l.length} van ${totaal} publicaties` });
     return { ...u, sleutels: l.map(t => `werk:${t.werk.id}`) };
   }
-  const a = zoek(Math.min(p.maximaal ?? 12, 30));
+  const a = await zoek(Math.min(p.maximaal ?? 12, 30));
   a.treffers = a.treffers.filter(t => !w.zonder.has(t.werk.id));
   const tekst = (s: { t: string }[]) => s.map(x => x.t).join('');
   return {
@@ -133,15 +133,15 @@ export function leesPublicatie(w: Werkruimte, p: { id: string }): Uit {
   };
 }
 const UITSPRAAK_KOLOMMEN: Kolom[] = ['citaat', 'soort', 'instituut', 'publicatie', 'uitspraak', 'werk'].map((naam): Kolom => ({ naam, type: 'tekst' })).toSpliced(3, 0, { naam: 'jaar', type: 'getal' }, { naam: 'pagina', type: 'getal' });
-export function zoekUitspraken(w: Werkruimte, p: { vraag: string; soort?: string[]; instituut?: string[]; maximaal?: number; als_tabel?: string; bij?: string }): Uit {
+export async function zoekUitspraken(w: Werkruimte, p: { vraag: string; soort?: string[]; instituut?: string[]; maximaal?: number; als_tabel?: string; bij?: string }): Promise<Uit> {
   if (p.als_tabel) {
     const eerder = p.bij ? moet(w.tabellen.lees(p.bij), `Tabel "${p.bij}"`) : undefined;
     if (eerder && eerder.kolommen.map(k => k.naam).join() !== UITSPRAAK_KOLOMMEN.map(k => k.naam).join()) throw ongeldig(`${p.bij} is geen tabel met uitspraken uit deze tool.`);
-    const a = w.G.zoeker.zoekUitspraken(p.vraag, { soort: p.soort, instituut: p.instituut, max: Math.min(p.maximaal ?? 60, 200) }), al = new Set(eerder?.rijen.map(r => r[6]));
+    const a = await w.G.zoeker.zoekUitspraken(p.vraag, { soort: p.soort, instituut: p.instituut, max: Math.min(p.maximaal ?? 60, 200) }), al = new Set(eerder?.rijen.map(r => r[6]));
     const rijen = [...(eerder?.rijen ?? []), ...a.treffers.filter(t => !al.has(`uitspraak:${t.uitspraak.id}`) && !w.zonder.has(t.werk.id)).map(({ uitspraak: u, werk: k }): Cel[] => [u.citaat, u.soort, k.instituut, k.jaar, u.pagina || null, k.titel, `uitspraak:${u.id}`, `werk:${k.id}`])];
     return { ...bewaar(w, { titel: p.als_tabel, kolommen: UITSPRAAK_KOLOMMEN, rijen, afgekapt: a.totaal > a.treffers.length, herkomst: 'citaten', bron: `${eerder ? `${eerder.bron}; aangevuld met` : 'Uitspraken gevonden met'} "${p.vraag}"` }), sleutels: rijen.flatMap(r => [String(r[6]), String(r[7])]) };
   }
-  const a = w.G.zoeker.zoekUitspraken(p.vraag, { soort: p.soort, instituut: p.instituut, max: Math.min(p.maximaal ?? 20, 40) });
+  const a = await w.G.zoeker.zoekUitspraken(p.vraag, { soort: p.soort, instituut: p.instituut, max: Math.min(p.maximaal ?? 20, 40) });
   a.treffers = a.treffers.filter(t => !w.zonder.has(t.werk.id));
   return { gevonden: a.totaal, sleutels: a.treffers.flatMap(t => [`uitspraak:${t.uitspraak.id}`, `werk:${t.werk.id}`]), data: { totaal: a.totaal, uitspraken: a.treffers.map(t => ({ ...uitspraakUit(w, t.uitspraak.id), werk: kortWerk(w, t.werk.id) })) } };
 }
@@ -260,12 +260,12 @@ const bewaar = (w: Werkruimte, t: NieuweTabel): Uit => {
   const x = w.tabellen.bewaar(t);
   return { gevonden: x.rijen.length, data: tabelUit(x) };
 };
-export function telling(w: Werkruimte, p: TelVraag & { titel: string }): Uit {
-  const { werken, ...t } = tel(w.G, p);
+export async function telling(w: Werkruimte, p: TelVraag & { titel: string }): Promise<Uit> {
+  const { werken, ...t } = await tel(w.G, p);
   const u = bewaar(w, { titel: p.titel, ...t });
   return { ...u, data: { ...(u.data as object), over_publicaties: werken } };
 }
-export const netwerk = (w: Werkruimte, p: { titel: string; soort: 'auteurs' | 'begrippen' | 'verwijzingen'; filter?: TelFilter; maximaal?: number }): Uit => { const { werken: _w, ...t } = verbanden(w.G, p.soort, p.filter, p.maximaal); return bewaar(w, { titel: p.titel, ...t }); };
+export const netwerk = async (w: Werkruimte, p: { titel: string; soort: 'auteurs' | 'begrippen' | 'verwijzingen'; filter?: TelFilter; maximaal?: number }): Promise<Uit> => { const { werken: _w, ...t } = await verbanden(w.G, p.soort, p.filter, p.maximaal); return bewaar(w, { titel: p.titel, ...t }); };
 export const reken = (w: Werkruimte, p: BerekenVraag & { titel: string; gegevens: string }): Uit => bewaar(w, { titel: p.titel, ...bereken(moet(w.tabellen.lees(p.gegevens), `Tabel "${p.gegevens}"`), p) });
 
 const WERK_IRI = /^https:\/\/id\.indentia\.ai\/document\/publication\/_\/([^/]+)\/(.+)$/;

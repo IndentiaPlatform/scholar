@@ -19,9 +19,10 @@ export type Bron = { map: string } | S3;
 interface Lading { stroom: Readable; bytes: number }
 
 const VORMEN = { md: ['md', 'text/markdown; charset=utf-8'], 'dclg.xml': ['doclang', 'application/xml; charset=utf-8'] } as const;
-/** Rapporten die in hun eigen tekst vertrouwelijk heten, al publiceert MARIN ze zelf. Scholar haalt hun tekst zelf niet op en geeft haar niet aan een
+/** Rapporten die in hun eigen tekst vertrouwelijk of beperkt verspreidbaar heten, al publiceert het instituut ze zelf, en die het register niet als
+ *  besloten merkt (bij nlr-536 las Docling "Distribution: Limited" als "Unlimited"). Scholar haalt hun tekst zelf niet op en geeft haar niet aan een
  *  taalmodel. Komt de tekst via de berichtenbus, dan heeft de eigen organisatie haar erop gezet en is zij te lezen; de ingest eist dan een eigen model. */
-const NIET_OPENBAAR = new Set(['marin-32558-1-dir', 'marin-35853-1-pas']);
+const NIET_OPENBAAR = new Set(['marin-32558-1-dir', 'marin-35853-1-pas', 'nlr-536']);
 /** Of de tekst van dit document in Scholar te lezen is: omgezet door Docling, of binnengekomen via de berichtenbus. */
 export const tekstHier = (d: Pick<DocumentMeta, 'id' | 'doclang' | 'ingest' | 'besloten'>): boolean => !!d.ingest || (!!d.doclang && !d.besloten && !NIET_OPENBAAR.has(d.id));
 const opslagFout = () => new HttpError(503, 'opslag', 'De originele documenten zijn nu niet bereikbaar. Probeer het over een minuut opnieuw.');

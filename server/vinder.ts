@@ -35,6 +35,8 @@ export class Vectoren {
     this.#v = v; this.dims = dims; this.n = v.length / dims; this.#norm = new Float32Array(this.n);
     for (let i = 0; i < this.n; i++) { let s = 0; for (let j = i * dims; j < (i + 1) * dims; j++) s += v[j]! * v[j]!; this.#norm[i] = Math.sqrt(s) || 1; }
   }
+  /** De ruwe int8-vectoren, voor de index in IndentiaDB. */
+  get ruw(): Int8Array { return this.#v; }
   scores(q: ArrayLike<number>): Float32Array {
     if (q.length !== this.dims) throw new Error(`Vraagvector heeft ${q.length} getallen, verwacht ${this.dims}.`);
     const { dims } = this, v = this.#v, s = new Float32Array(this.n), qf = Float32Array.from(q);
