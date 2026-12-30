@@ -72,7 +72,7 @@ auth:
 image:
   registry: ghcr.io
   repository: indentiaplatform/scholar-frontend
-  tag: "0.1.0"
+  tag: "0.1.1"
   digest: ""
   pullPolicy: IfNotPresent
 resources:
@@ -131,7 +131,7 @@ ingest:
   image:
     registry: ghcr.io
     repository: indentiaplatform/scholar-ingest
-    tag: "0.1.0"
+    tag: "0.1.1"
     digest: ""
     pullPolicy: IfNotPresent
   # Shown where the institute stands for other publications. At most 24 characters.
@@ -190,7 +190,7 @@ aanvoer:
     # scholar-aanvoer holds the app and Docling. scholar-aanvoer-compleet holds the
     # reports as well; with the first one, set dataset.existingClaim.
     repository: indentiaplatform/scholar-aanvoer
-    tag: "0.1.0"
+    tag: "0.1.1"
     digest: ""
     pullPolicy: IfNotPresent
   # The address in the browser. Users sign in there with the client from `auth`, so
@@ -245,7 +245,7 @@ wiki:
   image:
     registry: ghcr.io
     repository: indentiaplatform/scholar-wiki
-    tag: "0.1.0"
+    tag: "0.1.1"
     digest: ""
   # The text of every page, in which the engine looks up each quote. Without it
   # nobody can add a sentence. It comes from documents.s3 (object
@@ -313,7 +313,7 @@ podSecurityContext:
 # Search, propositions and SPARQL. Scholar fills it again at every start; the
 # volume only keeps it available when the database restarts on its own.
 graphdb:
-  image: {registry: ghcr.io, repository: indentiaplatform/indentiadb-community, tag: "0.1.0"}
+  image: {registry: ghcr.io, repository: indentiaplatform/indentiadb, tag: "9c63ec9aad1adc87f550f952b87eb5cf42137ab3", digest: "sha256:baeb47e99726eb2e4e317a341dc40b06c0b2d26a237246323c9b6381ba36ed26"}
   auth:
     defaultPermission: none
     serviceTokens:
@@ -340,7 +340,7 @@ graphdb:
 # The wiki itself: articles, versions and who approved what. This volume is the
 # original. Back it up.
 wikidb:
-  image: {registry: ghcr.io, repository: indentiaplatform/indentiadb-community, tag: "0.1.0"}
+  image: {registry: ghcr.io, repository: indentiaplatform/indentiadb, tag: "9c63ec9aad1adc87f550f952b87eb5cf42137ab3", digest: "sha256:baeb47e99726eb2e4e317a341dc40b06c0b2d26a237246323c9b6381ba36ed26"}
   auth:
     # Everyone with a valid token reads; the engine decides who gets that far.
     defaultPermission: read

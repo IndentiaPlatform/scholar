@@ -16,21 +16,21 @@ auth:
   logoutUrl: "http://keycloak.scholar.svc:8080/realms/scholar/protocol/openid-connect/logout?id_token_hint={id_token}"
   cookieSecure: false
 
-image: {registry: ghcr.io, repository: indentiaplatform/scholar-frontend, tag: "0.1.0"}
+image: {registry: ghcr.io, repository: indentiaplatform/scholar-frontend, tag: "0.1.1"}
 
 service:
   type: LoadBalancer
   port: 8480
 
 wiki:
-  image: {registry: ghcr.io, repository: indentiaplatform/scholar-wiki, tag: "0.1.0"}
+  image: {registry: ghcr.io, repository: indentiaplatform/scholar-wiki, tag: "0.1.1"}
   decision:
     image: {registry: ghcr.io, repository: indentiaplatform/sparql-proxy, tag: "0.1.0"}
   pageTexts:
     existingClaim: scholar-bladzijden
 
 graphdb: &db
-  image: {registry: ghcr.io, repository: indentiaplatform/indentiadb-community, tag: "0.1.0"}
+  image: {registry: ghcr.io, repository: indentiaplatform/indentiadb, tag: "9c63ec9aad1adc87f550f952b87eb5cf42137ab3", digest: "sha256:baeb47e99726eb2e4e317a341dc40b06c0b2d26a237246323c9b6381ba36ed26"}
 wikidb:
   <<: *db
   extraEnv:

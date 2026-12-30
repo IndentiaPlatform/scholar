@@ -8,7 +8,7 @@ import { datum, datumTijd, dubbel, getal, iri, NS, q, regel, slug, tekst, tripel
 export const TENANT = process.env.TENANT?.trim() || 'demo';
 if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(TENANT)) throw new Error(`TENANT mag alleen kleine letters, cijfers en streepjes hebben: ${TENANT}`);
 const ID = 'https://id.indentia.ai';
-export const GRAAF = { corpus: `${ID}/sources/_/scholar`, tbox: `${ID}/sources/_/ontology`, oordelen: `${ID}/sources/${TENANT}/scholar-oordelen`, ingest: `${ID}/sources/${TENANT}/scholar-ingest`, passages: `${ID}/sources/_/scholar-passages`, bibliografie: `${ID}/sources/_/scholar-bibliografie` } as const;
+export const GRAAF = { corpus: `${ID}/sources/_/scholar`, tbox: `${ID}/sources/_/ontology`, oordelen: `${ID}/sources/${TENANT}/scholar-oordelen`, ingest: `${ID}/sources/${TENANT}/scholar-ingest`, passages: `${ID}/sources/_/scholar-passages`, passagesExtra: `${ID}/sources/_/scholar-passages-extra`, bibliografie: `${ID}/sources/_/scholar-bibliografie` } as const;
 export const ID_VAN = {
   /** Wat via de berichtenbus binnenkwam, is van de organisatie zelf. */
   werk: (id: string) => (id.startsWith(INGEST) ? `${ID}/document/publication/${TENANT}/ingest/${id.slice(INGEST.length)}` : `${ID}/document/publication/_/${id.replace('-', '/')}`),

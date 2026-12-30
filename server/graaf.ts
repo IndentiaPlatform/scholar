@@ -113,14 +113,18 @@ export class Graaf {
 
   /** Wat via de berichtenbus binnenkwam, in een eigen named graph. Zonder documenten verdwijnt die. */
   zetIngest(nt: string): Promise<void> { return this.schrijf('PUT', GRAAF.ingest, nt); }
+  /** Voert een SPARQL Update uit als beheerder (alleen voor de zoekindexgrafen van Scholar). */
+  async update(sparql: string): Promise<void> {
+    const r = await this.#vraag('/update', { method: 'POST', token: 'admin', ms: 180_000, headers: { 'content-type': 'application/sparql-update' }, body: sparql });
+    await r.body?.cancel();
+  }
   /** Werkt een graaf per gewijzigd subject bij, zonder de hele graaf te vervangen. */
   async wijzig(graaf: string, verwijder: readonly string[], nt: string): Promise<void> {
     const delen: string[] = [];
     for (const s of verwijder) delen.push(`DELETE WHERE { GRAPH <${graaf}> { ${s} ?p ?o } }`);
     if (nt) delen.push(`INSERT DATA { GRAPH <${graaf}> {\n${nt}\n} }`);
     if (!delen.length) return;
-    const r = await this.#vraag('/update', { method: 'POST', token: 'admin', ms: 180_000, headers: { 'content-type': 'application/sparql-update' }, body: delen.join(';\n') });
-    await r.body?.cancel();
+    await this.update(delen.join(';\n'));
   }
   /** Werkt de ingest-graaf per gewijzigd document bij, zonder de hele graaf te vervangen. */
   wijzigIngest(verwijder: readonly string[], nt: string): Promise<void> { return this.wijzig(GRAAF.ingest, verwijder, nt); }

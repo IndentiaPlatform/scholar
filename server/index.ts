@@ -54,24 +54,26 @@ const wikiUrl = process.env.WIKI_URL?.trim();
 const wiki = wikiUrl ? new WikiPoort({ url: wikiUrl, auth, gegevens, basis }) : undefined;
 const passages = new Passages(JSON.parse(readFileSync(join(wortel, 'dataset/passages.json'), 'utf8')), passageConfig(process.env, llm), gegevens);
 passages.bron = documenten;
-// Dezelfde passages in de persistente tekst- en vectorindex van IndentiaDB; valt stil terug op de eigen index.
-const igZoeken = process.env.IG_URL?.trim() && env('SCHOLAR_IG_ZOEKEN', '1') !== '0'
-  ? new IndentiaZoeker({ url: process.env.IG_URL.trim(), tokenMap: env('IG_TOKEN_DIR', join(wortel, 'data/local/ig/tokens')), gegevens, graaf })
-  : undefined;
-// De bibliografische index van werken en uitspraken in de persistente index van IndentiaDB; valt stil terug op de eigen index.
-const igBibliografie = process.env.IG_URL?.trim() && env('SCHOLAR_IG_ZOEKEN', '1') !== '0'
-  ? new IndentiaBibliografie({ url: process.env.IG_URL.trim(), tokenMap: env('IG_TOKEN_DIR', join(wortel, 'data/local/ig/tokens')), graaf })
-  : undefined;
+// Al het zoeken (werken, uitspraken, passages, verwant) loopt via IndentiaDB. Er is geen eigen BM25-index in Node.
+const igTokenDir = env('IG_TOKEN_DIR', join(wortel, 'data/local/ig/tokens')), igUrl = process.env.IG_URL?.trim() ?? '';
+const igZoeker = igUrl ? new IndentiaZoeker({ url: igUrl, tokenMap: igTokenDir, gegevens, graaf }) : undefined;
+const igBibliografie = igUrl ? new IndentiaBibliografie({ url: igUrl, tokenMap: igTokenDir, graaf }) : undefined;
+if (igZoeker && igBibliografie) igBibliografie.passages = igZoeker;
+if (igZoeker) passages.ig = igZoeker;
+if (igBibliografie) gegevens.zoeker.ig = igBibliografie;
 const laadBibliografie = (z: typeof gegevens.zoeker, nieuw?: IndexDocument[]) => {
   if (!igBibliografie) return;
+  z.ig = igBibliografie;
+  const later = (ms: number) => setTimeout(() => { if (gegevens.zoeker === z) laadBibliografie(z); }, ms).unref();
   if (nieuw?.length && igBibliografie.klaar) {
-    void igBibliografie.werkBij(nieuw).then(ok => { z.ig = igBibliografie; if (!ok) throw new Error('index nog niet geladen'); }, e => console.error(`IndentiaDB-bibliografie niet bijgewerkt: ${(e as Error).message.slice(0, 200)}`));
+    void igBibliografie.werkBij(nieuw).then(ok => { if (!ok) throw new Error('index nog niet geladen'); }, e => { console.error(`IndentiaDB-bibliografie niet bijgewerkt: ${(e as Error).message.slice(0, 200)}`); later(5000); });
     return;
   }
   const inhoud = z.indexData();
   void igBibliografie.laad(inhoud).then(ok => {
-    if (ok) { z.ig = igBibliografie; console.log(`zoeken: ${inhoud.werken.length} werken en ${inhoud.uitspraken.length} uitspraken in de index van IndentiaDB`); }
-  }, e => console.error(`IndentiaDB-bibliografie niet geladen: ${(e as Error).message.slice(0, 200)}`));
+    if (ok) console.log(`zoeken: ${inhoud.werken.length} werken en ${inhoud.uitspraken.length} uitspraken in de index van IndentiaDB`);
+    else { console.error('IndentiaDB-bibliografie niet geladen; opnieuw proberen volgt'); later(5000); }
+  }, e => { console.error(`IndentiaDB-bibliografie niet geladen: ${(e as Error).message.slice(0, 200)}`); later(10_000); });
 };
 gegevens.bijNieuweZoeker = laadBibliografie;
 laadBibliografie(gegevens.zoeker);
@@ -107,19 +109,34 @@ void (async () => {
   if (!ingest) await graaf.ruimIngest().catch(e => console.error('oude documenten van de berichtenbus staan nog in de graaf:', e));
 })();
 if (ingest) ingestServer(ingest, ingestPoort).on('listening', () => console.log(`ingest: wacht op berichten op 127.0.0.1:${ingestPoort}, ${ingest.status.aantal} documenten in huis`));
-// De volledige teksten komen uit de opslag van de originelen. Tot ze er zijn, zoekt de assistent op woorden.
-if (documenten.waar !== 'uit') void (async () => {
+// De volledige teksten komen uit de opslag van de originelen voor het lezen per bladzijde en de vaste index in IndentiaDB.
+// In de openbare uitgave zonder corpus-passages (meta.aantal = 0) wordt de lege hoofdindex wel in IndentiaDB aangemaakt,
+// zodat extra passages (Aanvoer, op verzoek gelezen teksten) meteen doorzoekbaar zijn.
+if (documenten.waar !== 'uit' && passages.meta.aantal > 0) void (async () => {
   for (let i = 0; !passages.klaar; i++) {
     const t = Date.now();
     try {
       await passages.laad(b => documenten.bestand(b));
       console.log(`passages: ${passages.meta.aantal} uit ${passages.meta.rapporten} rapporten, ${Date.now() - t} ms`);
-      const inhoud = passages.inhoud();
-      if (igZoeken && inhoud) void igZoeken.laad(inhoud, passages.meta).then(ok => {
-        if (ok) { passages.ig = igZoeken; console.log(`zoeken: ${inhoud.stukken.length} passages in de index van IndentiaDB`); }
-      }, e => console.error(`IndentiaDB-zoekindex niet geladen: ${(e as Error).message.slice(0, 200)}`));
     }
-    catch (e) { console.error(`passages niet geladen (poging ${i + 1}): ${(e as Error).message}`); await new Promise(k => setTimeout(k, Math.min(300_000, 5000 * 2 ** i))); }
+    catch (e) { console.error(`passages niet geladen (poging ${i + 1}): ${(e as Error).message}`); await new Promise(k => setTimeout(k, Math.min(300_000, 5000 * 2 ** Math.min(i, 6)))); }
+  }
+})();
+if (igZoeker) void (async () => {
+  for (let i = 0; !igZoeker.klaar; i++) {
+    try {
+      if (documenten.waar !== 'uit' && passages.meta.aantal > 0) {
+        while (!passages.klaar) await new Promise(k => setTimeout(k, 1000));
+      } else if (!passages.klaar) passages.zet([], new Int8Array(0));
+      const inhoud = passages.inhoud() ?? { stukken: [], vectoren: new Int8Array(0) };
+      if (await igZoeker.laad(inhoud, passages.meta)) {
+        passages.koppelExtra(igZoeker);
+        console.log(`zoeken: ${inhoud.stukken.length} passages in de index van IndentiaDB`);
+      } else await new Promise(k => setTimeout(k, 5000));
+    } catch (e) {
+      console.error(`IndentiaDB-passageindex niet geladen (poging ${i + 1}): ${(e as Error).message.slice(0, 200)}`);
+      await new Promise(k => setTimeout(k, Math.min(300_000, 5000 * 2 ** Math.min(i, 6))));
+    }
   }
 })();
 // Een fout die nergens werd opgevangen hoort in het log te staan voordat het proces stopt; de pod start dan opnieuw.

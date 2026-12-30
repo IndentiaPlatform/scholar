@@ -71,7 +71,12 @@ export class Gegevens {
       if (x) x.werken.push(w.id); else this.auteur.set(k, { naam: a, sleutel: k, werken: [w.id] });
     }
   }
-  #index(woorden: readonly Woordindex[]): Zoeker { return new Zoeker({ werken: this.alle, uitspraken: this.d.uitspraken, begrippen: this.d.begrippen, woorden, kort: id => this.kort(id) }); }
+  #index(woorden: readonly Woordindex[]): Zoeker {
+    const z = new Zoeker({ werken: this.alle, uitspraken: this.d.uitspraken, begrippen: this.d.begrippen, woorden, kort: id => this.kort(id) });
+    // Dezelfde externe index in IndentiaDB blijft gelden over een herbouw heen; `bijNieuweZoeker` ververst de inhoud.
+    if (this.zoeker?.ig) z.ig = this.zoeker.ig;
+    return z;
+  }
   /** Alle publicaties: de vaste verzameling en wat er via de berichtenbus binnenkwam. */
   get alle(): Werk[] { return this.#ingest.length ? [...this.d.werken, ...this.#ingest] : this.d.werken; }
   /** Vervangt alles wat er via de berichtenbus binnenkwam en bouwt de zoekindex opnieuw op. */

@@ -50,7 +50,7 @@ const heel = (u: URL, n: string, min: number, max: number): number | undefined =
 
 /** Zoveel seconden wacht de uitrol hooguit op de graaf en de passages. */
 const STARTGEDULD = 150;
-export const startklaar = (d: { graaf: { status: { staat: string } }; passages: { klaar: boolean }; documenten: { waar: string } }, uptime: number): boolean => uptime > STARTGEDULD || (d.graaf.status.staat !== 'laden' && (d.passages.klaar || d.documenten.waar === 'uit'));
+export const startklaar = (d: { graaf: { status: { staat: string } }; passages: { klaar: boolean; zoekKlaar?: boolean }; documenten: { waar: string } }, uptime: number): boolean => uptime > STARTGEDULD || (d.graaf.status.staat !== 'laden' && (d.passages.klaar || d.documenten.waar === 'uit') && (d.passages.zoekKlaar ?? true));
 
 export function maakHandler(deps: Deps) {
   return metLog(async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -60,7 +60,7 @@ export function maakHandler(deps: Deps) {
       if (pad === '/healthz') return sendJson(res, { ok: true });
       if (pad === '/readyz') return sendJson(res, { ok: true, graaf: deps.graaf.status.staat });
       // Bij een uitrol neemt de nieuwe pod het pas over als ook de graaf en het zoeken op betekenis er zijn. Lukt een van beide niet, dan houdt dat de uitrol niet tegen.
-      if (pad === '/startz') { const ok = startklaar(deps, process.uptime()); return sendJson(res, { ok, graaf: deps.graaf.status.staat, passages: deps.passages.klaar }, ok ? 200 : 503); }
+      if (pad === '/startz') { const ok = startklaar(deps, process.uptime()) && (deps.gegevens.zoeker.zoekKlaar || process.uptime() > STARTGEDULD); return sendJson(res, { ok, graaf: deps.graaf.status.staat, passages: deps.passages.klaar, zoeken: deps.gegevens.zoeker.zoekKlaar && deps.passages.zoekKlaar }, ok ? 200 : 503); }
       if (deps.basis) {
         if (pad === deps.basis) { res.writeHead(308, { location: `${deps.basis}/${url.search}` }); res.end(); return; }
         if (pad.startsWith(`${deps.basis}/`)) pad = pad.slice(deps.basis.length);
@@ -229,7 +229,7 @@ async function leesRoute(d: Deps, pad: string, url: URL, res: ServerResponse, g:
       return stuurRdf(res, werkRdf(w) + opbouwRdf(w.id, G.opbouw[w.id] ?? [], uitspraken.map(u => ({ iri: ID_VAN.uitspraak(u.id), pagina: u.pagina }))) + uitspraken.map(u => uitspraakRdf(u, 'machine')).join('') + (G.gelezen.get(w.id)?.velden ?? []).map(v => veldRdf(w.id, v)).join(''), url.searchParams.get('vorm') ?? 'nt', w.id, url.searchParams.get('download') === '1');
     }
     if (deel[2] === 'samenhang') await leesDelen(d, w.id);
-    if (deel[2] === 'samenhang') return sendJson(res, url.searchParams.get('laag') === 'binnen' ? binnen(G, w.id, url.searchParams.get('ruim') === '1') : rondom(G, w.id, url.searchParams.get('ruim') === '1' ? 40 : 14));
+    if (deel[2] === 'samenhang') return sendJson(res, url.searchParams.get('laag') === 'binnen' ? binnen(G, w.id, url.searchParams.get('ruim') === '1') : await rondom(G, w.id, url.searchParams.get('ruim') === '1' ? 40 : 14));
     if (deel.length > 2) throw onbekend();
     const gelezen = G.gelezen.get(w.id);
     await leesDelen(d, w.id);
@@ -239,7 +239,7 @@ async function leesRoute(d: Deps, pad: string, url: URL, res: ServerResponse, g:
       werk: w, kort: G.kort(w.id), verwijzing: { apa: apa(w), bibtex: bibtex(w), ris: ris(w) }, iri: ID_VAN.werk(w.id),
       uitspraken: G.uitsprakenVan.get(w.id) ?? [], begrippen: (w.begrippen ?? []).map(b => ({ id: b, nl: G.begrip.get(b)!.nl, en: G.begrip.get(b)!.en })),
       versies: G.versies(w.id).map(id => G.kort(id)), verwijst: (w.verwijst ?? []).map(id => G.kort(id)), geciteerdDoor: (G.geciteerdDoor.get(w.id) ?? []).map(id => G.kort(id)),
-      verwant: G.zoeker.verwant(w.id).map(id => G.kort(id)), stellingen: [...(G.inStelling.get(w.id) ?? [])].map(id => ({ id, tekst: G.stelling.get(id)!.tekst, bewijs: G.stelling.get(id)!.bewijs.filter(b => b.werk === w.id) })),
+      verwant: (await G.zoeker.verwant(w.id)).map(id => G.kort(id)), stellingen: [...(G.inStelling.get(w.id) ?? [])].map(id => ({ id, tekst: G.stelling.get(id)!.tekst, bewijs: G.stelling.get(id)!.bewijs.filter(b => b.werk === w.id) })),
     });
   }
   if (r === '/stellingen') {

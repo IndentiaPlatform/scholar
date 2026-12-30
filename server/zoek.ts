@@ -1,56 +1,24 @@
-// Zoeken: BM25 over gewogen velden, met begrippen (SKOS) als brug tussen Nederlands en Engels.
+// Zoeken in werken en uitspraken: Scholar stelt de clausules samen (met begrippen/SKOS als brug tussen
+// Nederlands en Engels), rekent de trefferlijst samen, filtert en markeert. De woorden- en zinsscores komen
+// altijd uit IndentiaDB (/rdf-search/query) via `ig`. Er is geen eigen BM25- of woordenindex in Node.
 import { GEBIED, gebiedVan, type Gebied } from '../shared/gebied.ts';
 import type { Begrip, Facet, Treffer, Uitspraak, UitspraakTreffer, Werk, WerkKort, Woordindex, ZoekAntwoord } from '../shared/types.ts';
+import { NogNietKlaar } from './http.ts';
 import { fragment, isStop, markeer, plat, stam, tokens } from './tekst.ts';
 
-const K1 = 1.2, B = 0.6;
-type Post = Map<number, number>;
-
-/** Omgekeerde index met gewogen velden. */
-export class Index {
-  readonly post = new Map<string, Post>();
-  readonly lengte: number[] = [];
-  #gem = 1;
-  #gesorteerd: string[] | undefined;
-  add(doc: number, tekst: string | undefined, gewicht: number): void {
-    if (!tekst) return;
-    for (const t of tokens(tekst)) this.addToken(doc, t, gewicht);
-  }
-  addToken(doc: number, t: string, gewicht: number, telLengte = true): void {
-    let p = this.post.get(t);
-    if (!p) { this.post.set(t, (p = new Map())); this.#gesorteerd = undefined; }
-    p.set(doc, (p.get(doc) ?? 0) + gewicht);
-    if (telLengte) this.lengte[doc] = (this.lengte[doc] ?? 0) + 1;
-  }
-  klaar(n: number): this {
-    for (let i = 0; i < n; i++) this.lengte[i] ??= 0;
-    this.#gem = this.lengte.reduce((a, b) => a + b, 0) / Math.max(n, 1) || 1;
-    return this;
-  }
-  idf(df: number): number { return Math.log(1 + (this.lengte.length - df + 0.5) / (df + 0.5)); }
-  scores(p: Post, factor = 1): Map<number, number> {
-    const idf = this.idf(p.size);
-    const uit = new Map<number, number>();
-    for (const [d, tf] of p) uit.set(d, factor * idf * (tf * (K1 + 1)) / (tf + K1 * (1 - B + B * this.lengte[d] / this.#gem)));
-    return uit;
-  }
-  /** Woorden die met dit voorvoegsel beginnen: vangt samenstellingen als 'windpark' → 'windparkveiligheid'. */
-  voorvoegsel(t: string, max = 40): string[] {
-    const l = (this.#gesorteerd ??= [...this.post.keys()].sort());
-    let a = 0, b = l.length;
-    while (a < b) { const m = (a + b) >> 1; if (l[m] < t) a = m + 1; else b = m; }
-    const uit: string[] = [];
-    for (; a < l.length && l[a].startsWith(t) && uit.length < max; a++) if (l[a] !== t) uit.push(l[a]);
-    return uit;
-  }
-}
-
-/** Een zoeker buiten dit proces (de persistente index in IndentiaDB) voor de bibliografische index. */
+/** Een zoeker buiten dit proces (de persistente index in IndentiaDB) voor werken, uitspraken en volledige tekst. */
 export interface BibliografieZoeker {
-  /** Score per werk- of uitspraak-id voor één clausule (AND over de stammen). */
+  /** Is de index in IndentiaDB geladen en klaar voor vragen? */
+  readonly klaar?: boolean;
+  /** Score per werk- of uitspraak-id voor één clausule (AND over de stammen, met voorvoegseluitbreiding). */
   zoekWoorden(soort: 'werken' | 'uitspraken', stammen: readonly string[]): Promise<Map<string, number>>;
+  /** Ids van werken of uitspraken waarin de exacte zin staat (titel, samenvatting en citaten). */
+  zoekZin(soort: 'werken' | 'uitspraken', zin: string): Promise<Set<string>>;
+  /** Per werk-id de bladzijden waarop alle stammen samen staan (volledige tekst in IndentiaDB). */
+  paginasPerWerk(stammen: readonly string[], werkIds?: readonly string[]): Promise<Map<string, number[]>>;
 }
-export interface IndexDocument { id: string; lengte: number; termen: [string, number][] }
+
+export interface IndexDocument { id: string; lengte: number; termen: [string, number][]; /** Platte tekst voor exacte zin-zoekopdrachten in IndentiaDB. */ zinTekst: string }
 export interface IndexInhoud { werken: IndexDocument[]; uitspraken: IndexDocument[] }
 
 export interface Vraag { woorden: string[]; zinnen: string[]; niet: string[]; auteur: string[]; nummer?: string }
@@ -71,37 +39,68 @@ export function ontleed(q: string): Vraag {
 export interface Filters { gebied?: string[]; instituut?: string[]; soort?: string[]; taal?: string[]; begrip?: string[]; van?: number; tot?: number; volledig?: boolean }
 export interface ZoekOpties extends Filters { q: string; sorteer?: 'relevantie' | 'datum'; pagina?: number; perPagina?: number; uitbreiden?: boolean }
 
-interface Clausule { naam: string; stammen: string[]; docs: Map<number, number>; begrip?: Begrip }
+interface Clausule { naam: string; stammen: string[]; docs: Map<number, number>; /** Documenten die op de woorden zelf raakten (zonder begripverrijking). */ woordDocs: Set<number>; begrip?: Begrip }
 const SOORTNAAM: Record<string, string> = { rapport: 'Rapport', artikel: 'Artikel of paper', vakblad: 'Vakblad', congresbijdrage: 'Congresbijdrage', proefschrift: 'Proefschrift', presentatie: 'Presentatie', hoofdstuk: 'Hoofdstuk', boek: 'Boek', overig: 'Overig' };
 
 /** Hele milliseconden sinds `t0`, minstens één. */
 const verstreken = (t0: number) => Math.max(1, Math.round(performance.now() - t0));
 
+/** Gewichten en documentlengte van één werk, uitsluitend om ze naar de index in IndentiaDB te schrijven. */
+function werkTermen(w: Werk, paginasPerStam: Map<string, Set<number>> | undefined): { lengte: number; termen: Map<string, number> } {
+  const termen = new Map<string, number>();
+  let lengte = 0;
+  const add = (s: string | undefined, gewicht: number) => { if (!s) return; for (const t of tokens(s)) { termen.set(t, (termen.get(t) ?? 0) + gewicht); lengte++; } };
+  add(w.titel, 5); add(w.titelAlt, 3); add(w.auteurs?.join(' '), 3); add(w.trefwoorden?.join(' '), w.instituut === 'MARIN' ? 0.4 : 1.5); add(w.samenvatting, 1);
+  if (w.nummer) { const k = plat(w.nummer); termen.set(k, (termen.get(k) ?? 0) + 8); lengte++; add(w.nummer, 2); }
+  if (paginasPerStam) for (const [s, ps] of paginasPerStam) termen.set(s, (termen.get(s) ?? 0) + Math.min(1.6, 0.2 * Math.sqrt(ps.size)));
+  return { lengte, termen };
+}
+
+/** Pagina's per stam voor elk werk (alleen gebruikt tijdens het opbouwen van de schrijfdata, niet bewaard). */
+function stamPaginas(werkIds: readonly string[], woorden: readonly Woordindex[]): Map<number, Map<string, Set<number>>> {
+  const nr = new Map(werkIds.map((id, i) => [id, i])), uit = new Map<number, Map<string, Set<number>>>();
+  for (const x of woorden) {
+    const docs = x.documenten.map(id => nr.get(id) ?? -1);
+    for (const [woord, plaatsen] of Object.entries(x.woorden)) {
+      const s = stam(woord);
+      if (isStop(woord)) continue;
+      for (const [doc, ...ps] of plaatsen) {
+        const i = docs[doc];
+        if (i === undefined || i < 0) continue;
+        let m = uit.get(i); if (!m) uit.set(i, (m = new Map()));
+        let set = m.get(s); if (!set) m.set(s, (set = new Set()));
+        for (const p of ps) set.add(p);
+      }
+    }
+  }
+  return uit;
+}
+
+const lijstVanTermen = (termen: Map<string, number>): [string, number][] => [...termen];
+
 export class Zoeker {
   readonly werken: Werk[];
-  readonly #index: Index;
-  readonly #tekst: string[];
+  readonly #uitspraken: Uitspraak[];
+  readonly #kort: (id: string) => WerkKort;
   readonly #nr = new Map<string, number>();
   readonly #uNr = new Map<string, number>();
   readonly #begrippen: Map<string, Begrip>;
   readonly #smaller = new Map<string, string[]>();
   readonly #labels = new Map<string, Begrip>();
   readonly #perBegrip = new Map<string, Set<number>>();
-  readonly #uitspraken: Uitspraak[];
-  readonly #uIndex: Index;
+  readonly #perUitspraakBegrip = new Map<string, number[]>();
   /** begrip → uitspraken uit werken met dat begrip in de titel: de context van een zin die het onderwerp zelf niet noemt. */
   readonly #uContext = new Map<string, number[]>();
-  readonly #kort: (id: string) => WerkKort;
-  /** stam → document → pagina's, alleen voor werken waarvan de volledige tekst is gelezen. */
-  readonly #paginas = new Map<string, Map<number, Set<number>>>();
-
+  readonly #woorden: readonly Woordindex[];
+  /** Laatst berekende termgewichten, uitsluitend als invoer voor de bibliografische index van IndentiaDB. */
+  #schrijfData: IndexInhoud;
   /** Per publicatie het vakgebied, in de volgorde van `werken`. */
-  readonly #gebied: Gebied[];
-  /** Als ingesteld, zoeken de vragen in de persistente index van IndentiaDB; valt terug op de eigen index bij een storing. */
+  #gebied: Gebied[];
+  /** De persistente index in IndentiaDB. Zonder `ig` (of als hij nog laadt) geeft zoeken een 503 met Retry-After. */
   ig?: BibliografieZoeker;
 
   constructor(d: { werken: Werk[]; uitspraken: Uitspraak[]; begrippen: Begrip[]; woorden: readonly Woordindex[]; kort: (id: string) => WerkKort }) {
-    this.werken = [...d.werken]; this.#uitspraken = d.uitspraken; this.#kort = d.kort;
+    this.werken = [...d.werken]; this.#uitspraken = d.uitspraken; this.#kort = d.kort; this.#woorden = d.woorden;
     this.#begrippen = new Map(d.begrippen.map(b => [b.id, b]));
     d.werken.forEach((w, i) => this.#nr.set(w.id, i));
     d.uitspraken.forEach((u, i) => this.#uNr.set(u.id, i));
@@ -109,109 +108,80 @@ export class Zoeker {
       if (b.ruimer) this.#smaller.set(b.ruimer, [...(this.#smaller.get(b.ruimer) ?? []), b.id]);
       for (const l of [b.nl, b.en, ...b.ook]) { const k = tokens(l).join(' '); if (k && !this.#labels.has(k)) this.#labels.set(k, b); }
     }
-    const x = (this.#index = new Index());
-    this.#tekst = d.werken.map(w => plat(`${w.titel} ${w.titelAlt ?? ''} ${w.samenvatting ?? ''}`));
-    d.werken.forEach((w, i) => {
-      x.add(i, w.titel, 5); x.add(i, w.titelAlt, 3); x.add(i, w.auteurs?.join(' '), 3); x.add(i, w.trefwoorden?.join(' '), w.instituut === 'MARIN' ? 0.4 : 1.5); x.add(i, w.samenvatting, 1);
-      if (w.nummer) { x.addToken(i, plat(w.nummer), 8); x.add(i, w.nummer, 2); }
-      for (const b of w.begrippen ?? []) { let s = this.#perBegrip.get(b); if (!s) this.#perBegrip.set(b, (s = new Set())); s.add(i); }
-    });
-    this.#gebied = d.werken.map(w => gebiedVan(w, b => Math.log(d.werken.length / (this.#perBegrip.get(b)?.size ?? 1))));
-    for (const u of d.uitspraken) if (u.pagina > 0) { const i = this.#nr.get(u.werk)!; this.#tekst[i] += ` ${plat(u.citaat)}`; }
-    for (const x of d.woorden) {
-      const docs = x.documenten.map(id => this.#nr.get(id) ?? -1);
-      for (const [woord, plaatsen] of Object.entries(x.woorden)) {
-        const s = stam(woord);
-        if (isStop(woord)) continue;
-        let m = this.#paginas.get(s);
-        if (!m) this.#paginas.set(s, (m = new Map()));
-        for (const [doc, ...ps] of plaatsen) {
-          const i = docs[doc];
-          if (i < 0) continue;
-          const set = m.get(i) ?? new Set<number>();
-          for (const p of ps) set.add(p);
-          m.set(i, set);
-        }
-      }
-    }
-    for (const [s, m] of this.#paginas) for (const [i, ps] of m) x.addToken(i, s, Math.min(1.6, 0.2 * Math.sqrt(ps.size)), false);
-    x.klaar(d.werken.length);
-    const u = (this.#uIndex = new Index());
+    for (const u of d.uitspraken) for (const b of u.begrippen) this.#perUitspraakBegrip.set(b, [...(this.#perUitspraakBegrip.get(b) ?? []), this.#uNr.get(u.id)!]);
+    d.werken.forEach((w, i) => { for (const b of w.begrippen ?? []) { let s = this.#perBegrip.get(b); if (!s) this.#perBegrip.set(b, (s = new Set())); s.add(i); } });
+    this.#gebied = d.werken.map(w => this.#berekenGebied(w));
     const labels = d.begrippen.map(b => [b.id, [b.nl, b.en, ...b.ook].map(l => ` ${tokens(l).join(' ')} `)] as const);
     const inTitel = new Map<string, string[]>();
     d.uitspraken.forEach((z, i) => {
       const w = this.werken[this.#nr.get(z.werk)!];
-      u.add(i, z.citaat, 1);
-      for (const t of new Set(tokens(w.titel))) u.addToken(i, t, 0.3, false);
       let bs = inTitel.get(w.id);
       if (!bs) { const t = ` ${tokens(w.titel).join(' ')} `; inTitel.set(w.id, (bs = labels.filter(([, ls]) => ls.some(l => l.length > 2 && t.includes(l))).map(([b]) => b))); }
       for (const b of bs) if (!z.begrippen.includes(b)) this.#uContext.set(b, [...(this.#uContext.get(b) ?? []), i]);
     });
-    u.klaar(d.uitspraken.length);
+    this.#schrijfData = { werken: this.#werkSchrijfData(this.werken, stamPaginas(this.werken.map(w => w.id), this.#woorden)), uitspraken: this.#uitspraakSchrijfData() };
   }
 
-  #zinDocs(zin: string): Map<number, number> {
-    const p = plat(zin), uit = new Map<number, number>();
-    this.#tekst.forEach((t, i) => { if (t.includes(p)) uit.set(i, 6); });
-    // In de volledige tekst bewaren we alleen per pagina welke woorden er staan: alle woorden op één pagina telt als treffer.
-    const ts = tokens(zin).map(t => this.#paginas.get(t));
-    if (ts.length && ts.every(Boolean)) for (const i of ts[0]!.keys()) if (!uit.has(i) && [...ts[0]!.get(i)!].some(pg => ts.every(m => m!.get(i)?.has(pg)))) uit.set(i, 2);
-    return uit;
+  #berekenGebied(w: Werk): Gebied { return gebiedVan(w, b => Math.log(Math.max(this.werken.length, 1) / (this.#perBegrip.get(b)?.size ?? 1))); }
+
+  /** Termgewichten van werken voor het vullen van de persistente index in IndentiaDB. */
+  #werkSchrijfData(werken: readonly Werk[], stamPaginasPerDoc: Map<number, Map<string, Set<number>>>): IndexDocument[] {
+    const citaatPerWerk = new Map<string, string[]>();
+    for (const z of this.#uitspraken) if (z.pagina > 0) citaatPerWerk.set(z.werk, [...(citaatPerWerk.get(z.werk) ?? []), z.citaat]);
+    return werken.map((w, i) => {
+      const { lengte, termen } = werkTermen(w, stamPaginasPerDoc.get(i));
+      const zinTekst = `${w.titel} ${w.titelAlt ?? ''} ${w.samenvatting ?? ''} ${(citaatPerWerk.get(w.id) ?? []).join(' ')}`;
+      return { id: w.id, lengte, termen: lijstVanTermen(termen), zinTekst };
+    });
   }
 
-  /** Voegt nieuwe werken achteraan toe aan de eigen index, zonder de vaste verzameling opnieuw op te bouwen. */
+  #uitspraakSchrijfData(): IndexDocument[] {
+    return this.#uitspraken.map(z => {
+      const w = this.werken[this.#nr.get(z.werk)!], termen = new Map<string, number>();
+      let lengte = 0;
+      for (const t of tokens(z.citaat)) { termen.set(t, (termen.get(t) ?? 0) + 1); lengte++; }
+      for (const t of new Set(tokens(w?.titel ?? ''))) termen.set(t, (termen.get(t) ?? 0) + 0.3);
+      return { id: z.id, lengte, termen: lijstVanTermen(termen), zinTekst: z.citaat };
+    });
+  }
+
+  get zoekKlaar(): boolean { return !!this.ig && this.ig.klaar !== false; }
+
+  #ig(): BibliografieZoeker {
+    if (!this.ig || this.ig.klaar === false) throw new NogNietKlaar('De zoekindex van IndentiaDB wordt nog opgebouwd.');
+    return this.ig;
+  }
+
+  /** Zet een IndentiaDB-fout om naar een nette 503 met Retry-After, zonder ooit lokaal te zoeken. */
+  async #viaIg<T>(f: () => Promise<T>): Promise<T> {
+    try { return await f(); }
+    catch (e) {
+      if (e instanceof NogNietKlaar) throw e;
+      console.error(`IndentiaDB-zoekindex niet beschikbaar: ${(e as Error).message.slice(0, 200)}`);
+      throw new NogNietKlaar('De zoekindex van IndentiaDB is nu niet bereikbaar. Probeer het zo opnieuw.');
+    }
+  }
+
+  /** Voegt nieuwe werken toe aan de verzameling en geeft hun termgewichten voor IndentiaDB terug. */
   voegToe(nieuw: readonly Werk[], woorden: readonly Woordindex[] = []): IndexDocument[] {
     if (!nieuw.length) return [];
-    const start = this.werken.length, x = this.#index, termen: Map<string, number>[] = nieuw.map(() => new Map());
-    const voeg = (i: number, tekst: string | undefined, gewicht: number, tel = true) => {
-      if (!tekst) return;
-      for (const t of tokens(tekst)) {
-        x.addToken(i, t, gewicht, tel);
-        const m = termen[i - start]!; m.set(t, (m.get(t) ?? 0) + gewicht);
-      }
-    };
-    nieuw.forEach((w, j) => {
-      const i = start + j;
+    const start = this.werken.length;
+    for (const w of nieuw) {
+      const i = this.werken.length;
       this.werken.push(w); this.#nr.set(w.id, i);
-      this.#tekst.push(plat(`${w.titel} ${w.titelAlt ?? ''} ${w.samenvatting ?? ''}`));
-      voeg(i, w.titel, 5); voeg(i, w.titelAlt, 3); voeg(i, w.auteurs?.join(' '), 3); voeg(i, w.trefwoorden?.join(' '), w.instituut === 'MARIN' ? 0.4 : 1.5); voeg(i, w.samenvatting, 1);
-      if (w.nummer) { voeg(i, plat(w.nummer), 8); voeg(i, w.nummer, 2); }
-      for (const b of w.begrippen ?? []) { let set = this.#perBegrip.get(b); if (!set) this.#perBegrip.set(b, (set = new Set())); set.add(i); }
-    });
-    for (const w of woorden) {
-      const docs = w.documenten.map(id => this.#nr.get(id) ?? -1);
-      for (const [woord, plaatsen] of Object.entries(w.woorden)) {
-        const s = stam(woord);
-        if (isStop(woord)) continue;
-        let m = this.#paginas.get(s);
-        if (!m) this.#paginas.set(s, (m = new Map()));
-        for (const [doc, ...ps] of plaatsen) {
-          const i = docs[doc];
-          if (i === undefined || i < start) continue;
-          let set = m.get(i);
-          if (!set) m.set(i, (set = new Set()));
-          for (const p of ps) set.add(p);
-        }
-      }
+      for (const b of w.begrippen ?? []) { let s = this.#perBegrip.get(b); if (!s) this.#perBegrip.set(b, (s = new Set())); s.add(i); }
+      this.#gebied.push(this.#berekenGebied(w));
     }
-    for (const [s, m] of this.#paginas) for (const [i, ps] of m) if (i >= start) {
-      const gewicht = Math.min(1.6, 0.2 * Math.sqrt(ps.size));
-      x.addToken(i, s, gewicht, false);
-      const m2 = termen[i - start]!; m2.set(s, (m2.get(s) ?? 0) + gewicht);
-    }
-    x.klaar(this.werken.length);
-    for (let i = 0; i < this.werken.length; i++) this.#gebied[i] = gebiedVan(this.werken[i], b => Math.log(this.werken.length / (this.#perBegrip.get(b)?.size ?? 1)));
-    return nieuw.map((w, j) => ({ id: w.id, lengte: x.lengte[start + j] ?? 0, termen: [...termen[j]!] }));
+    const docs = this.#werkSchrijfData(nieuw, stamPaginas(nieuw.map(w => w.id), woorden));
+    this.#schrijfData.werken.push(...docs);
+    // Vakgebieden hangen af van de verzamelgroottes: werk ze bij de resterende bestaande werken bij.
+    for (let i = 0; i < start; i++) this.#gebied[i] = this.#berekenGebied(this.werken[i]);
+    return docs.map(d => ({ ...d }));
   }
 
-  /** De termgewichten en lengtes uit de eigen index, om ze in IndentiaDB te indexeren. */
+  /** De termgewichten en lengtes om ze in IndentiaDB te indexeren. */
   indexData(): IndexInhoud {
-    const docs = (index: Index, ids: string[]): IndexDocument[] => {
-      const termen: [string, number][][] = ids.map(() => []);
-      for (const [t, p] of index.post) for (const [d, w] of p) termen[d]?.push([t, w]);
-      return ids.map((id, i) => ({ id, lengte: index.lengte[i] ?? 0, termen: termen[i]! }));
-    };
-    return { werken: docs(this.#index, this.werken.map(w => w.id)), uitspraken: docs(this.#uIndex, this.#uitspraken.map(u => u.id)) };
+    return { werken: this.#schrijfData.werken.map(d => ({ ...d })), uitspraken: this.#schrijfData.uitspraken.map(d => ({ ...d })) };
   }
 
   #groepen(v: Vraag, uitbreiden: boolean): { naam: string; stammen: string[]; begrip?: Begrip }[] {
@@ -233,60 +203,38 @@ export class Zoeker {
   #idf(df: number, n: number): number { return Math.log(1 + (n - df + 0.5) / (df + 0.5)); }
 
   #verrijkClausule(g: { naam: string; stammen: string[]; begrip?: Begrip }, docs: Map<number, number>, tag: (b: string) => Iterable<number> | undefined, rond: ((b: string) => Iterable<number> | undefined) | undefined, n: number): Clausule {
-    const { begrip } = g;
+    const woordDocs = new Set(docs.keys()), { begrip } = g;
     if (begrip) {
       const plus = (b: string, factor: number, van = tag) => { const t = van(b); if (!t) return; const l = [...t]; const s = factor * this.#idf(l.length, n) * 2.4; for (const d of l) docs.set(d, (docs.get(d) ?? 0) + s); };
       plus(begrip.id, 1);
       if (rond) plus(begrip.id, 0.35, rond);
       for (const s of this.#smaller.get(begrip.id) ?? []) plus(s, 0.5);
     }
-    return { naam: g.naam, stammen: g.stammen, docs, begrip };
+    return { naam: g.naam, stammen: g.stammen, docs, woordDocs, begrip };
   }
 
-  /** Eén clausule per woord, of per woordgroep die een begrip is. */
-  #clausules(v: Vraag, index: Index, uitbreiden: boolean, tag: (b: string) => Iterable<number> | undefined, rond?: (b: string) => Iterable<number> | undefined): Clausule[] {
-    const n = index.lengte.length;
-    return this.#groepen(v, uitbreiden).map(g => {
-      const perWoord = g.stammen.map(s => {
-        const p = index.post.get(s);
-        const m = p ? index.scores(p) : new Map<number, number>();
-        if (s.length >= 4) for (const e of index.voorvoegsel(s)) for (const [d, sc] of index.scores(index.post.get(e)!, 0.35)) if (!m.has(d) || m.get(d)! < sc) m.set(d, sc);
-        return m;
-      });
-      const docs = new Map<number, number>();
-      for (const [d, s] of perWoord[0]) if (perWoord.every(m => m.has(d))) docs.set(d, perWoord.reduce((a, m) => a + m.get(d)!, s) - perWoord[0].get(d)!);
-      return this.#verrijkClausule(g, docs, tag, rond, n);
-    });
-  }
-
-  /** Dezelfde clausules, maar de woordscore komt uit de persistente index van IndentiaDB. */
-  async #clausulesIg(v: Vraag, soort: 'werken' | 'uitspraken', uitbreiden: boolean, tag: (b: string) => Iterable<number> | undefined, rond?: (b: string) => Iterable<number> | undefined): Promise<Clausule[]> {
-    const ig = this.ig!;
-    const n = soort === 'werken' ? this.werken.length : this.#uitspraken.length;
+  /** Clausules waarvan elke woordscore uit de persistente index van IndentiaDB komt. */
+  #clausulesIg(v: Vraag, soort: 'werken' | 'uitspraken', uitbreiden: boolean, tag: (b: string) => Iterable<number> | undefined, rond?: (b: string) => Iterable<number> | undefined): Promise<Clausule[]> {
+    const ig = this.#ig(), n = soort === 'werken' ? this.werken.length : this.#uitspraken.length;
     return Promise.all(this.#groepen(v, uitbreiden).map(async g => {
-      const scores = await ig.zoekWoorden(soort, g.stammen);
-      const docs = new Map<number, number>();
-      for (const [id, score] of scores) {
-        const i = soort === 'werken' ? this.#nr.get(id) : this.#uNr.get(id);
-        if (i !== undefined) docs.set(i, score);
-      }
+      const scores = await ig.zoekWoorden(soort, g.stammen), docs = new Map<number, number>();
+      for (const [id, score] of scores) { const i = soort === 'werken' ? this.#nr.get(id) : this.#uNr.get(id); if (i !== undefined) docs.set(i, score); }
       return this.#verrijkClausule(g, docs, tag, rond, n);
     }));
   }
 
-  async #clausulesOfIg(v: Vraag, soort: 'werken' | 'uitspraken', index: Index, uitbreiden: boolean, tag: (b: string) => Iterable<number> | undefined, rond?: (b: string) => Iterable<number> | undefined): Promise<Clausule[]> {
-    if (this.ig) {
-      try { return await this.#clausulesIg(v, soort, uitbreiden, tag, rond); }
-      catch (e) { console.error(`IndentiaDB-zoekindex niet beschikbaar, eigen index gebruikt: ${(e as Error).message.slice(0, 200)}`); }
-    }
-    return this.#clausules(v, index, uitbreiden, tag, rond);
-  }
-
   async zoek(o: ZoekOpties): Promise<ZoekAntwoord> {
-    const t0 = performance.now();
+    const t0 = performance.now(), ig = this.#ig();
     const v = ontleed(o.q), perPagina = Math.min(o.perPagina ?? 20, 100), pagina = Math.max(o.pagina ?? 1, 1);
-    const clausules = await this.#clausulesOfIg(v, 'werken', this.#index, o.uitbreiden !== false, b => this.#perBegrip.get(b));
-    const verplicht: Map<number, number>[] = v.zinnen.map(z => this.#zinDocs(z));
+    const { clausules, zinDocs, nietDocs } = await this.#viaIg(async () => {
+      const [clausules, zinDocs, nietDocs] = await Promise.all([
+        this.#clausulesIg(v, 'werken', o.uitbreiden !== false, b => this.#perBegrip.get(b)),
+        Promise.all(v.zinnen.map(z => this.#zinDocs(z))),
+        Promise.all(v.niet.map(async n => new Set((await ig.zoekWoorden('werken', [n])).keys()))),
+      ]);
+      return { clausules, zinDocs, nietDocs };
+    });
+    const verplicht: Map<number, number>[] = [...zinDocs];
     for (const a of v.auteur) verplicht.push(new Map(this.werken.flatMap((w, i) => (w.auteurs?.some(n => plat(n).includes(a)) ? [[i, 1] as const] : []))));
     const zoekt = clausules.length + verplicht.length > 0;
     let score = new Map<number, number>(), verruimd = false;
@@ -303,7 +251,11 @@ export class Zoeker {
         score = new Map([...score].filter(([d]) => geraakt.get(d)! >= min).map(([d, s]) => [d, s * geraakt.get(d)! / clausules.length]));
       }
     }
-    if (v.niet.length) for (const n of v.niet) for (const d of this.#index.post.get(n)?.keys() ?? []) score.delete(d);
+    if (nietDocs.length) {
+      const weg = new Set<number>();
+      for (const ids of nietDocs) for (const id of ids) { const d = this.#nr.get(id); if (d !== undefined) weg.add(d); }
+      for (const d of weg) score.delete(d);
+    }
 
     const eis: Record<string, (w: Werk) => boolean> = {
       gebied: w => !o.gebied?.length || o.gebied.includes(this.gebied(w.id)),
@@ -328,11 +280,12 @@ export class Zoeker {
     const stammen = new Set([...clausules.flatMap(c => c.stammen), ...v.zinnen.flatMap(tokens)]);
     const markeerbaar = new Set(stammen);
     for (const c of clausules) if (c.begrip) for (const l of [c.begrip.nl, c.begrip.en, ...c.begrip.ook]) { const t = tokens(l); if (t.length === 1) markeerbaar.add(t[0]); }
-    const jaren = tel('jaar', w => [String(w.jaar)]);
+    const jaren = tel('jaar', w => [String(w.jaar)]), paginaIds = ids.slice((pagina - 1) * perPagina, pagina * perPagina);
+    const treffers = await this.#viaIg(() => Promise.all(paginaIds.map(d => this.#treffer(d, stammen, markeerbaar, clausules, ig))));
     return {
       vraag: o.q, totaal: ids.length, pagina, perPagina, verruimd,
       uitgebreid: clausules.filter(c => c.begrip).map(c => ({ begrip: c.begrip!.id, naam: c.begrip!.nl, woorden: [...new Set([c.begrip!.nl, c.begrip!.en, ...c.begrip!.ook])].filter(x => plat(x) !== plat(c.naam)).slice(0, 6) })),
-      treffers: ids.slice((pagina - 1) * perPagina, pagina * perPagina).map(d => this.#treffer(d, stammen, markeerbaar, clausules)),
+      treffers,
       facetten: {
         gebied: facet(tel('gebied', w => [this.gebied(w.id)]), k => GEBIED[k as Gebied].naam),
         instituut: facet(tel('instituut', w => [w.instituut]), k => k), soort: facet(tel('soort', w => [w.soort]), k => SOORTNAAM[k] ?? k),
@@ -344,28 +297,28 @@ export class Zoeker {
     };
   }
 
-  #treffer(d: number, stammen: Set<string>, markeerbaar: Set<string>, clausules: Clausule[]): Treffer {
-    const w = this.werken[d], over = w.samenvatting ?? w.begin;
-    const paginas = this.paginasMet(d, [...stammen]);
-    return {
-      werk: this.#kort(w.id), titel: markeer(w.titel, markeerbaar), fragment: over ? markeer(fragment(over, markeerbaar), markeerbaar) : [], paginas,
-      via: clausules.filter(c => c.begrip && w.begrippen?.includes(c.begrip.id) && !c.stammen.every(s => this.#index.post.get(s)?.has(d))).map(c => c.begrip!.nl),
-    };
+  /** Een "exacte zin" in titel, samenvatting en citaten (score 6) of alle woorden ervan op één bladzijde (score 2). */
+  async #zinDocs(zin: string): Promise<Map<number, number>> {
+    const ig = this.#ig(), ts = tokens(zin), uit = new Map<number, number>();
+    const [ids, paginas] = await Promise.all([ig.zoekZin('werken', zin), ts.length ? ig.paginasPerWerk(ts) : Promise.resolve(new Map<string, number[]>())]);
+    for (const id of ids) { const d = this.#nr.get(id); if (d !== undefined) uit.set(d, 6); }
+    for (const id of paginas.keys()) { const d = this.#nr.get(id); if (d !== undefined && !uit.has(d)) uit.set(d, 2); }
+    return uit;
   }
 
-  /** Pagina's waarop alle zoekwoorden staan (of anders het meest voorkomende woord), hoogstens twaalf. */
-  paginasMet(doc: number, stammen: string[]): number[] {
-    const sets = stammen.map(s => this.#paginas.get(s)?.get(doc)).filter((s): s is Set<number> => !!s);
-    if (!sets.length || !stammen.length) return [];
-    const [eerste, ...rest] = sets.sort((a, b) => a.size - b.size);
-    const alle = sets.length === stammen.length ? [...eerste].filter(p => rest.every(s => s.has(p))) : [];
-    return alle.sort((a, b) => a - b).slice(0, 12);
+  async #treffer(d: number, stammen: Set<string>, markeerbaar: Set<string>, clausules: Clausule[], ig: BibliografieZoeker): Promise<Treffer> {
+    const w = this.werken[d], over = w.samenvatting ?? w.begin;
+    const paginas = stammen.size ? ((await ig.paginasPerWerk([...stammen], [w.id])).get(w.id) ?? []).slice(0, 12) : [];
+    return {
+      werk: this.#kort(w.id), titel: markeer(w.titel, markeerbaar), fragment: over ? markeer(fragment(over, markeerbaar), markeerbaar) : [], paginas,
+      via: clausules.filter(c => c.begrip && w.begrippen?.includes(c.begrip.id) && !c.woordDocs.has(d)).map(c => c.begrip!.nl),
+    };
   }
 
   async zoekUitspraken(q: string, o: { soort?: string[]; instituut?: string[]; max?: number; begrippen?: string[] } = {}): Promise<{ totaal: number; treffers: UitspraakTreffer[]; ms: number }> {
     const t0 = performance.now(), v = ontleed(q), max = o.max ?? 40;
-    const perBegrip = (b: string) => this.#uitspraken.flatMap((u, i) => (u.begrippen.includes(b) ? [i] : []));
-    const cl = await this.#clausulesOfIg({ ...v, woorden: [...v.woorden, ...v.zinnen.flatMap(z => z.split(/\s+/))] }, 'uitspraken', this.#uIndex, true, perBegrip, b => this.#uContext.get(b));
+    const perBegrip = (b: string) => this.#perUitspraakBegrip.get(b) ?? [];
+    const cl = await this.#viaIg(() => this.#clausulesIg({ ...v, woorden: [...v.woorden, ...v.zinnen.flatMap(z => z.split(/\s+/))] }, 'uitspraken', true, perBegrip, b => this.#uContext.get(b)));
     const score = new Map<number, number>(), raak = new Map<number, number>();
     for (const c of cl) for (const [d, s] of c.docs) { score.set(d, (score.get(d) ?? 0) + s); raak.set(d, (raak.get(d) ?? 0) + 1); }
     if (!cl.length) this.#uitspraken.forEach((u, i) => score.set(i, (u.getal ? 1 : 0) + (u.pagina > 0 ? 1 : 0)));
@@ -378,17 +331,20 @@ export class Zoeker {
     return { totaal: l.length, treffers: l.slice(0, max).map(([d]) => { const u = this.#uitspraken[d]; return { uitspraak: u, tekst: markeer(u.citaat, stammen), werk: this.#kort(u.werk) }; }), ms: verstreken(t0) };
   }
 
-  /** Verwante werken: de kenmerkendste woorden van dit werk als zoekvraag, plus gedeelde begrippen. */
-  verwant(id: string, max = 8): string[] {
-    const i = this.#nr.get(id);
-    if (i === undefined) return [];
-    const w = this.werken[i], n = this.werken.length, tel = new Map<string, number>();
+  /** Verwante werken: de kenmerkendste woorden van dit werk als zoekvraag in IndentiaDB, plus gedeelde begrippen. */
+  async verwant(id: string, max = 8): Promise<string[]> {
+    const i = this.#nr.get(id), ig = this.ig;
+    if (i === undefined || !ig || (ig.klaar === false)) return [];
+    const w = this.werken[i], n = Math.max(this.werken.length, 1), tel = new Map<string, number>();
     for (const [t, g] of [[w.titel, 3], [w.samenvatting ?? '', 1], [w.instituut === 'MARIN' ? '' : w.trefwoorden?.join(' ') ?? '', 1]] as const) for (const x of tokens(t)) tel.set(x, (tel.get(x) ?? 0) + g);
-    const top = [...tel].map(([t, f]) => [t, Math.sqrt(f) * Math.log(n / (this.#index.post.get(t)?.size ?? n))] as const).sort((a, b) => b[1] - a[1]).slice(0, 18);
+    const kandidaten = [...tel].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 24);
+    if (!kandidaten.length) return [];
+    const scores = await this.#viaIg(() => Promise.all(kandidaten.map(([t]) => ig.zoekWoorden('werken', [t]))));
+    const gewogen = kandidaten.map(([t, f], j) => [j, Math.sqrt(f) * Math.log(n / Math.max(scores[j]!.size, 1))] as const).sort((a, b) => b[1] - a[1]).slice(0, 18);
     const s = new Map<number, number>();
-    for (const [t, g] of top) for (const [d, x] of this.#index.scores(this.#index.post.get(t) ?? new Map())) s.set(d, (s.get(d) ?? 0) + x * g * 0.2);
-    for (const b of w.begrippen ?? []) { const l = this.#perBegrip.get(b)!; const g = this.#index.idf(l.size); for (const d of l) if (s.has(d)) s.set(d, s.get(d)! + g); }
-    const zelf = new Set([w.id, ...(w.versies ?? [])]);
+    for (const [j, g] of gewogen) for (const [wid, x] of scores[j]!) { const d = this.#nr.get(wid); if (d !== undefined) s.set(d, (s.get(d) ?? 0) + x * g * 0.2); }
+    for (const b of w.begrippen ?? []) { const l = this.#perBegrip.get(b); if (!l) continue; const g = this.#idf(l.size, n); for (const d of l) if (s.has(d)) s.set(d, s.get(d)! + g); }
+    const zelf = new Set([w.id, ...(w.versies ?? []), id]);
     return [...s].filter(([d]) => !zelf.has(this.werken[d].id)).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, max).map(([d]) => this.werken[d].id);
   }
 

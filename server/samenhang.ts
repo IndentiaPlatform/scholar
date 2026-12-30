@@ -50,7 +50,7 @@ export function binnen(G: Gegevens, id: string, ruim = false): Samenhang {
 }
 
 /** Waarom twee publicaties bij elkaar horen, met een gewicht: een gedeeld begrip telt zwaarder naarmate het zeldzamer is. */
-function buren(G: Gegevens, id: string): Map<string, number> {
+async function buren(G: Gegevens, id: string): Promise<Map<string, number>> {
   const w = G.werk.get(id)!, s = new Map<string, number>(), plus = (v: string, n: number) => { if (v !== id && G.werk.has(v)) s.set(v, (s.get(v) ?? 0) + n); }, n = G.alle.length;
   for (const v of w.verwijst ?? []) plus(v, 8);
   for (const v of G.geciteerdDoor.get(id) ?? []) plus(v, 8);
@@ -58,7 +58,7 @@ function buren(G: Gegevens, id: string): Map<string, number> {
   for (const st of G.inStelling.get(id) ?? []) for (const b of G.stelling.get(st)!.bewijs) plus(b.werk, 3);
   for (const t of G.termenVan.get(id) ?? []) if (t.in.length > 1 && t.in.length < 14) for (const v of t.in) plus(v.werk, Math.log(56 / t.in.length) * 0.5);
   for (const a of w.auteurs ?? []) { const l = G.auteur.get(plat(a))?.werken ?? []; for (const v of l) plus(v, l.length > 40 ? 0.6 : 1.8); }
-  G.zoeker.verwant(id, 14).forEach((v, i) => plus(v, 3 - i * 0.15));
+  (await G.zoeker.verwant(id, 14)).forEach((v, i) => plus(v, 3 - i * 0.15));
   for (const b of w.begrippen ?? []) { const l = G.zoeker.werkenMet(b); if (l.length < 150) for (const v of l) plus(v, Math.log(n / l.length) * 0.2); }
   return s;
 }
@@ -90,9 +90,10 @@ function verbind(G: Gegevens, x: Bouw, ids: readonly string[], midden?: string, 
   }
 }
 /** Een publicatie en wat eromheen staat. */
-export function rondom(G: Gegevens, id: string, max = 14): Samenhang {
+export async function rondom(G: Gegevens, id: string, max = 14): Promise<Samenhang> {
   const x = new Bouw(G); x.werk(id, true);
-  const alle = [...buren(G, id)].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)), l = alle.slice(0, max).map(([v]) => v), verwant = new Set(G.zoeker.verwant(id, 14));
+  const [b, vw] = await Promise.all([buren(G, id), G.zoeker.verwant(id, 14)]);
+  const alle = [...b].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)), l = alle.slice(0, max).map(([v]) => v), verwant = new Set(vw);
   for (const v of l) x.werk(v);
   verbind(G, x, [id, ...l], id);
   // Lijkt alleen de tekst op elkaar, dan staat dat er ook zo.

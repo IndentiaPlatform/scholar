@@ -8,7 +8,8 @@ Zoeken en lezen in de publicaties van TNO, MARIN en NLR, met een wiki waarin ond
 - Van elke publicatie alleen titel, auteurs, jaar en de link naar het instituut. Er staat geen tekst, samenvatting of PDF van een
   rapport in deze repo of in de images.
   Zoeken werkt daardoor eerst alleen op titels en auteurs; samenvattingen, kernpunten, stellingen en effectketens zijn leeg. Wat u
-  via Aanvoer toevoegt, is wel op de tekst te vinden.
+  via Aanvoer toevoegt, is wel op de tekst te vinden. Al het zoeken doet de meegeleverde IndentiaDB (Community) in zijn eigen
+  tekst- en vectorindex (`/rdf-search`); Scholar heeft zelf geen BM25-index. Zie `docs/zoekindex.md`.
 - **Aanvoer** haalt een PDF pas op als u haar omzet, rechtstreeks bij het instituut, en controleert haar met een sha256. Docling
   zet haar in uw eigen cluster om en Scholar leest de tekst via Pulsar. Op de rapporten rust auteursrecht; kijk bij elk instituut
   wat u ermee mag.
@@ -18,8 +19,8 @@ Zoeken en lezen in de publicaties van TNO, MARIN en NLR, met een wiki waarin ond
 ## Images
 
 Voor amd64 en arm64, op `ghcr.io/indentiaplatform`: `scholar-frontend`, `scholar-wiki`, `scholar-ingest`, `scholar-aanvoer`,
-`indentiadb-community`, `sparql-proxy`, `pulsarconsole-api` en `pulsarconsole-web` (Pulsar Console
-2.2.0).
+`indentiadb` (IndentiaDB Community met `/rdf-search`), `sparql-proxy`, `pulsarconsole-api` en `pulsarconsole-web`
+(Pulsar Console 2.2.0).
 
 ## Proberen op Docker Desktop
 
