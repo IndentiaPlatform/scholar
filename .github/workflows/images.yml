@@ -28,9 +28,10 @@ jobs:
     runs-on: ${{ matrix.platform.runner }}
     steps:
       - uses: actions/checkout@v4
-      - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - run: echo "$TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
         env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOKEN: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ vars.GHCR_USERNAME || github.actor }}
       # Docker leest het overslaanbestand onder de naam <Containerfile>.dockerignore.
       - run: cp "${{ matrix.image.overslaan }}" "${{ matrix.image.bestand }}.dockerignore"
       - run: |
@@ -41,9 +42,10 @@ jobs:
     needs: bouw
     runs-on: ubuntu-24.04
     steps:
-      - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - run: echo "$TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
         env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOKEN: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ vars.GHCR_USERNAME || github.actor }}
       - run: |
           for naam in scholar-frontend scholar-ingest scholar-wiki scholar-aanvoer; do
             beeld="$REGISTRY/$naam:${VERSIE#v}"
