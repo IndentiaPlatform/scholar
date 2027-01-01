@@ -37,7 +37,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: pulsar
-          image: docker.io/apachepulsar/pulsar:3.3.4
+          image: docker.io/apachepulsar/pulsar:5.0.2
           command: [sh, -c]
           # Het adres is de naam van de Service: dat blijft gelijk als de pod een ander IP-adres krijgt.
           args: ["bin/apply-config-from-env.py conf/standalone.conf && exec bin/pulsar standalone --advertised-address pulsar --no-functions-worker --no-stream-storage"]

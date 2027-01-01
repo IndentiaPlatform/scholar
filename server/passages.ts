@@ -27,10 +27,12 @@ export interface ExtraPassageIndex {
   zet(werk: string, stukken: readonly Passage[], kop: string, vectoren?: Int8Array): Promise<void>;
   verwijder(werk: string): Promise<void>;
 }
-export interface PassageConfig extends ModelToegang { model: string; vector: string; rerank?: string }
+export interface PassageConfig extends ModelToegang { model: string; vector: string; vectorUrl: string; vectorSleutel: string; rerank?: string }
 
 export function passageConfig(env: NodeJS.ProcessEnv, llm: { url: string; sleutel: string }): PassageConfig {
-  return { url: llm.url, sleutel: llm.sleutel, model: env.SCHOLAR_SNEL_MODEL?.trim() || MODEL, vector: env.SCHOLAR_VECTOR_MODEL?.trim() ?? 'embed-query', ...(env.SCHOLAR_RERANK_MODEL?.trim() ? { rerank: env.SCHOLAR_RERANK_MODEL.trim() } : {}) };
+  // Een eigen adres voor vectoren krijgt alleen zijn eigen sleutel, nooit die van het taalmodel.
+  const eigen = env.SCHOLAR_VECTOR_URL?.trim().replace(/\/$/, '');
+  return { url: llm.url, sleutel: llm.sleutel, vectorUrl: eigen || llm.url, vectorSleutel: eigen ? env.SCHOLAR_VECTOR_KEY?.trim() ?? '' : llm.sleutel, model: env.SCHOLAR_SNEL_MODEL?.trim() || MODEL, vector: env.SCHOLAR_VECTOR_MODEL?.trim() ?? 'embed-query', ...(env.SCHOLAR_RERANK_MODEL?.trim() ? { rerank: env.SCHOLAR_RERANK_MODEL.trim() } : {}) };
 }
 
 /** Een model op één eigen GPU heeft dit nodig als er meer vragen tegelijk lopen. Lukt het niet, dan zoekt Scholar op de vraag zelf. */
@@ -167,7 +169,7 @@ export class Passages {
 
   /** Berekent de int8-vectoren voor een extra document en werkt daarmee de passage in IndentiaDB bij. Wordt niet op gewacht voor tekstzoeken. */
   #vectoriseerExtra(id: string, b: Extra): Promise<void> {
-    if (b.vectoren || b.vectorBezig || !this.#c.sleutel || !this.#c.vector) return b.vectorBezig ?? Promise.resolve();
+    if (b.vectoren || b.vectorBezig || !this.#kanVectoren) return b.vectorBezig ?? Promise.resolve();
     return b.vectorBezig = (async () => {
       try {
         const uit = new Int8Array(b.stukken.length * this.meta.dims), delen = Array.from({ length: Math.ceil(b.stukken.length / PER_KEER) }, (_, i) => i * PER_KEER);
@@ -236,12 +238,15 @@ export class Passages {
     return uit;
   }
 
+  /** Een eigen adres voor vectoren mag zonder sleutel; het adres van het taalmodel niet. */
+  get #kanVectoren(): boolean { return !!this.#c.vector && (!!this.#c.vectorSleutel || this.#c.vectorUrl !== this.#c.url); }
+
   /** Blijft het `na` ms stil, dan gaat de aanroep nog één keer uit. */
   #embed(teksten: string[], na: number, ms: number, stop?: AbortSignal): Promise<number[][] | undefined> {
     // Geen model voor vectoren ingesteld: IndentiaDB zoekt dan op woorden.
-    if (!this.#c.vector) return Promise.resolve(undefined);
+    if (!this.#kanVectoren) return Promise.resolve(undefined);
     return this.#vector.doe(() => metTweede(async sein => {
-      const r = await (this.#c.fetch ?? fetch)(`${this.#c.url}/embeddings`, { method: 'POST', headers: { authorization: `Bearer ${this.#c.sleutel}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: this.#c.vector, input: teksten }), signal: sein });
+      const r = await (this.#c.fetch ?? fetch)(`${this.#c.vectorUrl}/embeddings`, { method: 'POST', headers: { ...(this.#c.vectorSleutel ? { authorization: `Bearer ${this.#c.vectorSleutel}` } : {}), 'content-type': 'application/json' }, body: JSON.stringify({ model: this.#c.vector, input: teksten }), signal: sein });
       if (!r.ok) { await r.body?.cancel(); throw new Error(`het taalmodel gaf ${r.status}`); }
       const d = ((await r.json()) as { data?: { index: number; embedding: number[] }[] }).data ?? [], uit = [...d].sort((a, b) => a.index - b.index).map(x => x.embedding);
       if (uit.length !== teksten.length || uit.some(e => e.length !== this.meta.dims)) throw new Error('onverwachte vectoren');
@@ -257,7 +262,7 @@ export class Passages {
     if (!plat.length) return { passages: [], hoe: 'woorden' };
     // Teksten die er net bij kwamen eerst in de extra index van IndentiaDB zetten (hun vectoren lopen op de achtergrond door).
     await this.#extraKetting;
-    const vs = this.#c.sleutel ? await this.#vectoren(plat, stop) : undefined;
+    const vs = this.#kanVectoren ? await this.#vectoren(plat, stop) : undefined;
     const per = new Map(vs ? plat.map((t, i) => [t, vs[i]!]) : []);
     const ruim = this.#c.rerank ? Math.max(24, n * 2) : n;
     const hoe: Vondsten['hoe'] = vs ? 'betekenis' : 'woorden';

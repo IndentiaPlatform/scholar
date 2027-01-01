@@ -15,12 +15,14 @@ export interface Vergelijking {
   metatags: boolean; pdfKoppeling: boolean; max5mb: boolean; doorzoekbaar: boolean; robots: boolean;
   belemmeringen: string[]; openalex: string; citaties: number | null; zoeklink: string;
 }
+export type VerwijzingPlek = [pagina: number, waaraan: string];
 export interface Werk {
   id: string; instituut: Instituut; titel: string; titelAlt?: string; auteurs?: string[]; datum: string; jaar: number;
   soort: string; taal: 'nl' | 'en'; samenvatting?: string; nummer?: string; trefwoorden?: string[]; url: string; pdf?: string; doi?: string;
   bron?: string; licentie?: string; sha256?: string; opgehaald: string; begrippen?: string[]; versies?: string[]; verwijst?: string[];
   volledig?: boolean; paginas?: number; pdfSha256?: string; pdfBytes?: number; tekstlaag?: boolean; vergelijking?: Vergelijking;
   /** Alleen bij een document van de berichtenbus: het begin van de tekst, als er geen samenvatting bij zat. */ begin?: string;
+  /** Waar de verwijzing staat en waaraan zij is herkend (pipeline/verwijzingen.py). */ verwijstOp?: Record<string, VerwijzingPlek>;
   /** De bron gaf geen webadres; `url` is dan de eigen pagina in Scholar. */ zonderAdres?: true;
 }
 export interface Uitspraak {

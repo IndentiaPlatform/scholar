@@ -12,13 +12,14 @@ ARG PYTHON_IMAGE=docker.io/library/python:3.12-slim-bookworm
 
 FROM ${NODE_IMAGE} AS web
 ARG NPM_REGISTRY=https://registry.npmjs.org
-ENV COREPACK_NPM_REGISTRY=${NPM_REGISTRY} \
-    CI=true
+ENV CI=true
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY vendor ./vendor
 COPY assistent/package.json ./assistent/package.json
-RUN corepack enable && corepack install && pnpm install --frozen-lockfile --filter @indentia/scholar --registry=${NPM_REGISTRY}
+# The package manager comes through npm, in the version package.json names.
+RUN npm install -g --registry=${NPM_REGISTRY} "$(node -p 'require("./package.json").packageManager')" \
+    && pnpm install --frozen-lockfile --filter @indentia/scholar --registry=${NPM_REGISTRY}
 COPY src ./src
 COPY shared ./shared
 COPY aanvoer/web ./aanvoer/web

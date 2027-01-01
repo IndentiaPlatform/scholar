@@ -38,6 +38,9 @@ SCHOLAR_SAMENVAT_MODEL: {{ $eerste | quote }}
 {{- if .url }}
 # Empty: search on words.
 SCHOLAR_VECTOR_MODEL: {{ .embeddingModel | quote }}
+{{- with .embeddingUrl }}
+SCHOLAR_VECTOR_URL: {{ . | quote }}
+{{- end }}
 {{- with .rerankModel }}
 SCHOLAR_RERANK_MODEL: {{ . | quote }}
 {{- end }}

@@ -15,6 +15,9 @@ isch:ClaimShape a sh:NodeShape ; sh:targetClass isch:Claim ;
   sh:property [ sh:path isch:quotation ; sh:minCount 1 ; sh:maxCount 1 ; sh:message "Een uitspraak heeft precies één letterlijk citaat."@nl ] ;
   sh:property [ sh:path isch:page ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ] ;
   sh:property [ sh:path prov:wasQuotedFrom ; sh:minCount 1 ; sh:maxCount 1 ; sh:class isch:Publication ; sh:message "Een uitspraak komt uit precies één publicatie."@nl ] .
+isch:CitationShape a sh:NodeShape ; sh:targetClass isch:Citation ;
+  sh:property [ sh:path isch:page ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 1 ; sh:message "Een verwijzing noemt één bladzijde."@nl ] ;
+  sh:property [ sh:path isch:recognisedBy ; sh:minCount 1 ; sh:maxCount 1 ] .
 isch:PropositionShape a sh:NodeShape ; sh:targetClass isch:Proposition ;
   sh:property [ sh:path skos:prefLabel ; sh:minCount 1 ; sh:maxCount 1 ] .
 isch:AssessmentShape a sh:NodeShape ; sh:targetClass isch:Assessment ;

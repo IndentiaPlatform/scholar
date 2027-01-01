@@ -16,13 +16,13 @@ FROM ${NODE_IMAGE} AS build
 ARG NPM_REGISTRY=https://registry.npmjs.org
 # Baked into the SPA (vite `base`); must equal APP_BASE_PATH of the running BFF.
 ARG APP_BASE_PATH=/scholar
-ENV COREPACK_NPM_REGISTRY=${NPM_REGISTRY} \
-    CI=true
+ENV CI=true
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY vendor ./vendor
 COPY assistent/package.json ./assistent/package.json
-RUN corepack enable && corepack install && pnpm --version
+# The package manager comes through npm, in the version package.json names.
+RUN npm install -g --registry=${NPM_REGISTRY} "$(node -p 'require("./package.json").packageManager')" && pnpm --version
 RUN pnpm install --frozen-lockfile --registry=${NPM_REGISTRY}
 COPY . .
 RUN pnpm typecheck

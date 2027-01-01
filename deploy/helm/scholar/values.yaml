@@ -98,6 +98,9 @@ llm:
   # Turns a question into a vector, to search by meaning. Must be the model the
   # corpus was embedded with: bge-m3, 1024 dimensions. Without it: search on words.
   embeddingModel: ""
+  # An endpoint of its own for vectors, including the version, called without a key.
+  # Empty: the endpoint above.
+  embeddingUrl: ""
   # Reorders what was found, at <url>/rerank. Without it: no reordering.
   rerankModel: ""
   # Secret with the key `api-key`. Empty: an endpoint without a key.

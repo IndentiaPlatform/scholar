@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import type { Hoofdstuk } from '../shared/opbouw.ts';
-import { INGEST, type Begrip, type Dataset, type DocumentMeta, type Stelling, type Term, type Treffer, type Uitgelezen, type UitgelezenWerk, type Uitspraak, type Werk, type WerkKort, type Woordindex } from '../shared/types.ts';
+import { INGEST, type Begrip, type Dataset, type DocumentMeta, type Stelling, type Term, type Treffer, type Uitgelezen, type UitgelezenWerk, type Uitspraak, type VerwijzingPlek, type Werk, type WerkKort, type Woordindex } from '../shared/types.ts';
 import { raadTaal } from '../shared/taal.ts';
 import { namen, uitgeverVan } from '../shared/uitgever.ts';
 import { tekstHier } from './documenten.ts';
@@ -11,6 +11,10 @@ import { plat } from './tekst.ts';
 import { Zoeker, type IndexDocument } from './zoek.ts';
 
 const lees = <T>(p: string): T => JSON.parse(gunzipSync(readFileSync(p)).toString('utf8')) as T;
+/** Verwijzingen uit alle volledige teksten, naast wat de goudlaag in de 52 gelezen rapporten vond. */
+function voegVerwijzingenToe(d: Dataset, v: Record<string, Record<string, VerwijzingPlek>>): void {
+  for (const w of d.werken) { const x = v[w.id]; if (x) { w.verwijst = [...new Set([...(w.verwijst ?? []), ...Object.keys(x)])].sort(); w.verwijstOp = x; } }
+}
 export interface AuteurKaart { naam: string; sleutel: string; werken: string[] }
 
 /** Woorden waaraan een korte Nederlandse titel te herkennen is, nagelopen op alle titels waar `raadTaal` niet uitkomt. */
@@ -103,7 +107,9 @@ export class Gegevens {
   /** Andere versies van dezelfde publicatie, ook als die via de berichtenbus kwamen. */
   versies(id: string): string[] { return [...(this.werk.get(id)?.versies ?? []), ...(this.#nieuwer.get(id) ?? [])]; }
   static lees(map: string, metIngest = false): Gegevens {
-    const G = new Gegevens(lees<Dataset>(join(map, 'scholar.json.gz')), lees<Woordindex>(join(map, 'woordindex.json.gz')), lees<Uitgelezen>(join(map, 'uitgelezen.json.gz')), metIngest), o = join(map, 'opbouw.json.gz');
+    const d = lees<Dataset>(join(map, 'scholar.json.gz')), v = join(map, 'verwijzingen.json.gz');
+    if (existsSync(v)) voegVerwijzingenToe(d, lees<Record<string, Record<string, VerwijzingPlek>>>(v));
+    const G = new Gegevens(d, lees<Woordindex>(join(map, 'woordindex.json.gz')), lees<Uitgelezen>(join(map, 'uitgelezen.json.gz')), metIngest), o = join(map, 'opbouw.json.gz');
     if (existsSync(o)) G.opbouw = lees<Record<string, Hoofdstuk[]>>(o);
     return G;
   }

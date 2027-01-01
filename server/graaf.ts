@@ -80,15 +80,20 @@ export class Graaf {
       for (let i = 0; !(await this.gezond()); i++) { if (i >= 150) throw new Error('de graaf kwam niet op tijd op'); await new Promise(k => setTimeout(k, 1000)); }
       await this.schrijf('POST', GRAAF.tbox, tbox, 'text/turtle');
       const n = async (waar: string) => Number((await this.rijen(`${PREFIXEN}\nSELECT (COUNT(*) AS ?n) WHERE { GRAPH <${GRAAF.corpus}> { ${waar} } }`))[0]?.n?.value ?? 0);
-      const verwacht = { werken: d.werken.length, stellingen: d.stellingen.stellingen.length, bewijs: aantalBewijs(d), begrippen: u.termen.reduce((m, t) => m + t.in.length, 0), velden: u.werken.reduce((m, w) => m + w.velden.length, 0) };
-      const stempel = `v1:${d.versie}:${d.werken.length}:${d.uitspraken.length}:${d.begrippen.length}:${d.stellingen.stellingen.length}:${d.ketens.ketens.length}:${u.termen.length}:${u.werken.length}:${Object.keys(opbouw).length}`;
+      const verwijzingen = d.werken.reduce((m, w) => m + Object.keys(w.verwijstOp ?? {}).length, 0);
+      const verwacht = { werken: d.werken.length, stellingen: d.stellingen.stellingen.length, bewijs: aantalBewijs(d), begrippen: u.termen.reduce((m, t) => m + t.in.length, 0), velden: u.werken.reduce((m, w) => m + w.velden.length, 0), verwijzingen, tripeltermen: aantalBewijs(d) + verwijzingen };
+      const geteld = async (): Promise<typeof verwacht> => ({
+        werken: await n('?s a isch:Publication'), stellingen: await n('?s a isch:Proposition'), bewijs: await n('?s a isch:Assessment'), begrippen: await n('?s a isch:TermDescription'),
+        velden: await n('?s a isch:MetadataReading'), verwijzingen: await n('?s a isch:Citation'), tripeltermen: await n('?a rdf:reifies ?t FILTER(isTRIPLE(?t))'),
+      });
+      const gelijk = (g: typeof verwacht) => (Object.keys(verwacht) as (keyof typeof verwacht)[]).every(k => g[k] === verwacht[k]);
+      const stempel = `v1:${d.versie}:${d.werken.length}:${d.uitspraken.length}:${d.begrippen.length}:${d.stellingen.stellingen.length}:${d.ketens.ketens.length}:${u.termen.length}:${u.werken.length}:${Object.keys(opbouw).length}:${verwijzingen}`;
       // Een eerder gevulde graaf op een blijvend volume hoeft niet opnieuw: de stempel en de tellingen zeggen of hij nog bij de dataset hoort.
       const alGevuld = await (async () => {
         try {
           const st = await this.rijen(`${PREFIXEN}\nSELECT ?v WHERE { GRAPH <${GRAAF.corpus}> { <urn:indentia:scholar:dataset> isch:datasetVersion ?v } }`);
           if (st[0]?.v?.value !== stempel) return false;
-          const [werken, stellingen, bewijs, termen, begrippen, velden] = [await n('?s a isch:Publication'), await n('?s a isch:Proposition'), await n('?s a isch:Assessment'), await n('?a rdf:reifies ?t FILTER(isTRIPLE(?t))'), await n('?s a isch:TermDescription'), await n('?s a isch:MetadataReading')];
-          return werken === verwacht.werken && stellingen === verwacht.stellingen && bewijs === verwacht.bewijs && termen === verwacht.bewijs && begrippen === verwacht.begrippen && velden === verwacht.velden;
+          return gelijk(await geteld());
         } catch { return false; }
       })();
       if (!alGevuld) {
@@ -98,11 +103,10 @@ export class Graaf {
         if (eerste) await this.schrijf('PUT', GRAAF.corpus, stempelRegel);
       }
       await this.schrijf('PUT', GRAAF.oordelen, oordelen);
-      const [triples, werken, stellingen, bewijs, termen, begrippen, velden] = [await n('?s ?p ?o'), await n('?s a isch:Publication'), await n('?s a isch:Proposition'), await n('?s a isch:Assessment'), await n('?a rdf:reifies ?t FILTER(isTRIPLE(?t))'), await n('?s a isch:TermDescription'), await n('?s a isch:MetadataReading')];
-      const klopt = werken === verwacht.werken && stellingen === verwacht.stellingen && bewijs === verwacht.bewijs && termen === verwacht.bewijs && begrippen === verwacht.begrippen && velden === verwacht.velden;
+      const triples = await n('?s ?p ?o'), stand = await geteld(), klopt = gelijk(stand), { werken, stellingen, bewijs } = stand;
       this.status = {
         staat: klopt ? 'gereed' : 'storing', triples, werken, stellingen, bewijs, geladenOp: new Date().toISOString(),
-        melding: klopt ? `Gevuld in ${Math.round((Date.now() - t0) / 1000)} seconden; de aantallen kloppen met de dataset.` : `De aantallen in de graaf kloppen niet met de dataset (${JSON.stringify({ werken, stellingen, bewijs, termen, begrippen, velden, verwacht })}).`,
+        melding: klopt ? `Gevuld in ${Math.round((Date.now() - t0) / 1000)} seconden; de aantallen kloppen met de dataset.` : `De aantallen in de graaf kloppen niet met de dataset (${JSON.stringify({ ...stand, verwacht })}).`,
       };
     } catch (e) {
       this.status = { ...this.status, staat: 'storing', melding: `De graaf kon niet worden gevuld: ${e instanceof Error ? e.message : String(e)}` };

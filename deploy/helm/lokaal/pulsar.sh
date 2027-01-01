@@ -9,6 +9,16 @@ k() { kubectl --context "$CONTEXT" --namespace "$NS" "$@"; }
 
 # Op een schone machine bestaat de namespace nog niet: start.sh komt pas na Pulsar.
 kubectl --context "$CONTEXT" get namespace "$NS" >/dev/null 2>&1 || kubectl --context "$CONTEXT" create namespace "$NS"
+# Een achtergebleven PVC kan ook na het verwijderen van de StatefulSet nog 3.x-data bevatten.
+image=$(k get statefulset pulsar --ignore-not-found -o jsonpath='{.spec.template.spec.containers[0].image}')
+volume=$(k get pvc data-pulsar-0 --ignore-not-found -o name)
+case "$image" in
+  */apachepulsar/pulsar:5.0.2) ;;
+  *) if [ -n "$image$volume" ]; then
+       echo "Bestaande Pulsar-installatie of data gevonden. Test eerst een migratie op een kopie in een aparte omgeving. De installatie is gestopt." >&2
+       exit 1
+     fi ;;
+esac
 # Draait Zarf in dit cluster, dan herschrijft het anders de namen van de images naar zijn eigen register.
 kubectl --context "$CONTEXT" label namespace "$NS" zarf.dev/agent=ignore --overwrite >/dev/null
 

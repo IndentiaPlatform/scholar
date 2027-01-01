@@ -1,6 +1,6 @@
 // De enige plek waar de dataset RDF wordt. Tenant `_` voor openbare gegevens, die van de organisatie voor wat gebruikers invoeren (ADR-121).
 import { createHash } from 'node:crypto';
-import { INGEST, type Begrip, type Bewijs, type Dataset, type Keten, type Stelling, type Term, type Uitgelezen, type Uitspraak, type Veld, type Werk } from '../shared/types.ts';
+import { INGEST, type Begrip, type Bewijs, type Dataset, type Keten, type KetenMaak, type Stelling, type Term, type Uitgelezen, type Uitspraak, type Veld, type Werk } from '../shared/types.ts';
 import { deelVan, type Hoofdstuk } from '../shared/opbouw.ts';
 import { datum, datumTijd, dubbel, getal, iri, NS, q, regel, slug, tekst, tripelterm, waarheid } from './rdf.ts';
 
@@ -13,6 +13,7 @@ export const ID_VAN = {
   /** Wat via de berichtenbus binnenkwam, is van de organisatie zelf. */
   werk: (id: string) => (id.startsWith(INGEST) ? `${ID}/document/publication/${TENANT}/ingest/${id.slice(INGEST.length)}` : `${ID}/document/publication/_/${id.replace('-', '/')}`),
   uitspraak: (id: string) => `${ID}/document/claim/_/scholar/${id}`,
+  verwijzing: (van: string, naar: string) => `${ID}/scholar/citation/_/${van}/${naar}`,
   /** Een hoofdstuk van een document; het nummer is de volgorde. */
   deel: (werk: string, nr: number) => `${ID}/document/section/_/scholar/${werk}/${nr}`,
   /** Een passage (stuk van één bladzijde) voor de zoekindex in IndentiaDB. */
@@ -52,7 +53,11 @@ export function werkRdf(w: Werk): string {
   for (const a of w.auteurs ?? []) { const n = iri(ID_VAN.naam(a)); r += regel(s, i('isch', 'authorName'), n) + regel(n, A, i('isch', 'AuthorName')) + regel(n, i('foaf', 'name'), tekst(a)); }
   for (const b of w.begrippen ?? []) r += regel(s, i('dcterms', 'subject'), iri(ID_VAN.begrip(b)));
   for (const v of w.versies ?? []) r += regel(s, i('dcterms', 'hasVersion'), iri(ID_VAN.werk(v)));
-  for (const v of w.verwijst ?? []) r += regel(s, i('cito', 'cites'), iri(ID_VAN.werk(v)));
+  for (const v of w.verwijst ?? []) {
+    const o = iri(ID_VAN.werk(v)), plek = w.verwijstOp?.[v], c = iri(ID_VAN.verwijzing(w.id, v));
+    r += regel(s, i('cito', 'cites'), o);
+    if (plek) r += regel(c, A, i('isch', 'Citation')) + regel(c, i('rdf', 'reifies'), tripelterm(s, i('cito', 'cites'), o)) + regel(c, i('isch', 'page'), getal(plek[0])) + regel(c, i('isch', 'recognisedBy'), tekst(plek[1]));
+  }
   return r;
 }
 
@@ -137,8 +142,8 @@ export function lexiconRdf(u: Uitgelezen): string {
 }
 
 /** `model`: een taalmodel maakte de keten op verzoek. Dan staat hij onder tenant `demo`, met het model als maker, en is hij te onderscheiden van die van de redactie. */
-export function ketenRdf(k: Keten, model?: string): string {
-  const tenant = model ? TENANT : '_', wie = model ? { iri: ID_VAN.ketenmaker(model), naam: `Taalmodel ${model}` } : REDACTIE;
+export function ketenRdf(k: Keten, model?: string, tenant = model ? TENANT : '_'): string {
+  const wie = model ? { iri: ID_VAN.ketenmaker(model), naam: `Taalmodel ${model}` } : REDACTIE;
   const ki = iri(ID_VAN.keten(k.id, tenant)), e = (id: string) => iri(ID_VAN.element(id, tenant));
   let r = regel(ki, A, q('isch', 'EffectChain')) + regel(ki, q('skos', 'prefLabel'), tekst(k.titel, 'nl')) + regel(ki, q('dcterms', 'description'), tekst(k.doel, 'nl')) + (k.kern ? regel(ki, q('isch', 'summary'), tekst(k.kern, 'nl')) : '') + (model ? regel(ki, q('prov', 'wasAttributedTo'), iri(wie.iri)) : '');
   const el = (id: string, klasse: string, label: string) => { r += regel(e(id), A, q('isch', klasse)) + regel(e(id), q('skos', 'prefLabel'), tekst(label, 'nl')) + regel(e(id), q('isch', 'partOf'), ki); };
@@ -160,6 +165,22 @@ export function ketenRdf(k: Keten, model?: string): string {
   for (const x of k.besluiten) { el(x.id, 'Decision', x.tekst); for (const o of x.op) r += regel(e(x.id), q('isch', 'dependsOn'), e(o)); if (x.bron) r += regel(e(x.id), q('prov', 'wasQuotedFrom'), iri(ID_VAN.werk(x.bron.werk))) + regel(e(x.id), q('isch', 'page'), getal(x.bron.pagina)) + regel(e(x.id), q('isch', 'quotation'), tekst(x.bron.citaat, x.bron.taal)); }
   for (const x of k.lessen) { el(x.id, 'Lesson', x.tekst); for (const o of x.op) r += regel(e(x.id), q('isch', 'dependsOn'), e(o)); }
   return r;
+}
+
+/** Een bevinding uit een gelezen rapport, met wat andere rapporten erover zeggen (pipeline/kruisbewijs.ts bevindingen). `tekst` schreef het taalmodel. */
+export type Bevinding = Pick<Uitspraak, 'id' | 'werk' | 'pagina' | 'citaat' | 'taal'> & { tekst: string; bewijs: Bewijs[] };
+/** Wat een taalmodel vooraf voorstelde: een effectketen per gelezen rapport, met bewijs uit andere rapporten erbij (pipeline/kruisbewijs.ts). Hoort in een
+ *  eigen graaf (`GRAAF.voorstellen`), zodat het nooit tussen het werk van de redactie staat. */
+export function voorstellenRdf(ketens: readonly KetenMaak[], kruis: { model: string; bewijs: Record<string, Bewijs[]> }, bevindingen: readonly Bevinding[] = []): string {
+  const wie = { iri: ID_VAN.ketenmaker(kruis.model), naam: `Taalmodel ${kruis.model}` }, uit = new Set<string>();
+  const erbij = (r: string) => { for (const l of r.split('\n')) if (l) uit.add(l); };
+  const bewijs = (b: Bewijs, doel: string) => erbij(uitspraakRdf({ id: b.uitspraak, werk: b.werk, pagina: b.pagina, citaat: b.citaat, taal: b.taal }, 'machine') + bewijsRdf(b, doel, wie));
+  for (const { keten, model, werken } of ketens) if (keten) {
+    erbij(ketenRdf(keten, model, '_') + werken.map(w => regel(iri(ID_VAN.keten(keten.id)), q('prov', 'wasDerivedFrom'), iri(ID_VAN.werk(w)))).join(''));
+    for (const h of keten.hypothesen) for (const b of kruis.bewijs[h.id] ?? []) bewijs(b, ID_VAN.element(h.id));
+  }
+  for (const { bewijs: l, tekst: t, ...u } of bevindingen) { erbij(uitspraakRdf(u, 'machine') + regel(iri(ID_VAN.uitspraak(u.id)), q('isch', 'generatedDescription'), tekst(t, 'nl'))); for (const b of l) bewijs(b, ID_VAN.uitspraak(u.id)); }
+  return `${[...uit].join('\n')}\n`;
 }
 
 /** Het hele corpus in blokken, dubbele regels eruit. */
